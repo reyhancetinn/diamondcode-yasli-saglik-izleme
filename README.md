@@ -8,16 +8,16 @@ Bu repo, **Diamond Code** grubunun Proje 1'de hazırladığı SRS dokümanı tem
 
 ## Ekip
 
-| Üye | Öğrenci No | Sorumluluk |
-|---|---|---|
-| Reyhan Nur Çetin | 240501013 | Backend: kural motoru, uyarılar, yetki katmanı |
-| _Üye 2_ | | Backend |
-| _Üye 3_ | | Frontend |
-| _Üye 4_ | | Frontend + test + dokümantasyon |
+| Üye | Öğrenci No |
+|---|---|
+| Reyhan Nur Çetin | 240501013 |
+| Fatma Zehra Karavar | 240501010 |
+| Elif Tuncay | 240502012 |
+| Nisanur Averbek | 240502017 |
 
 ## Proje yönetimi
 
-- **GitHub Projects (ana pano):** _link eklenecek_
+- **GitHub Projects (ana pano):** https://github.com/users/reyhancetinn/projects/2
 - **Trello (süreç panosu):** _link eklenecek_
 
 ## Teknolojiler
