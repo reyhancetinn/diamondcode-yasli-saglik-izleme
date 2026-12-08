@@ -18,7 +18,7 @@ Bu repo, **Diamond Code** grubunun Proje 1'de hazırladığı SRS dokümanı tem
 ## Proje yönetimi
 
 - **GitHub Projects (ana pano):** https://github.com/users/reyhancetinn/projects/2
-- **Trello (süreç panosu):** _link eklenecek_
+- **Trello (süreç panosu):** https://trello.com/b/xQlJcZqZ/diamondcode-proje-2-surec
 
 ## Teknolojiler
 
@@ -26,8 +26,8 @@ Bu repo, **Diamond Code** grubunun Proje 1'de hazırladığı SRS dokümanı tem
 |---|---|---|
 | Frontend | React + TypeScript (Vite) | SRS'in önerisi; bileşen tabanlı, geniş ekosistem |
 | Backend | Python · FastAPI | Hızlı geliştirme, otomatik doğrulama (Pydantic), kolay test |
-| Veritabanı | PostgreSQL | İlişkisel model, kısıtlar (FK, UNIQUE, CHECK) |
-| ORM / Migration | SQLAlchemy + Alembic | Şema değişikliklerinin sürüm kontrolü |
+| Veritabanı | MySQL 8 (8.0.16 ve üstü) | Ekibin MySQL deneyimi; SRS veri modelindeki FK, UNIQUE, CHECK ve JSON ihtiyaçlarını karşılar |
+| ORM | SQLAlchemy | Veritabanına bağlanma ve sorgular; tablolar db/schema.sql ile kurulur |
 | Kimlik doğrulama | JWT + bcrypt | Rol bazlı yetkilendirme (RBAC) |
 | Test | pytest | Birim ve yetki testleri |
 
