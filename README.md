@@ -27,7 +27,7 @@ Bu repo, **Diamond Code** grubunun Proje 1'de hazırladığı SRS dokümanı tem
 | Frontend | React + TypeScript (Vite) | SRS'in önerisi; bileşen tabanlı, geniş ekosistem |
 | Backend | Python · FastAPI | Hızlı geliştirme, otomatik doğrulama (Pydantic), kolay test |
 | Veritabanı | MySQL 8 (8.0.16 ve üstü) | Ekibin MySQL deneyimi; SRS veri modelindeki FK, UNIQUE, CHECK ve JSON ihtiyaçlarını karşılar |
-| ORM / Migration | SQLAlchemy + Alembic | Şema değişikliklerinin sürüm kontrolü |
+| ORM | SQLAlchemy | Veritabanına bağlanma ve sorgular; tablolar db/schema.sql ile kurulur |
 | Kimlik doğrulama | JWT + bcrypt | Rol bazlı yetkilendirme (RBAC) |
 | Test | pytest | Birim ve yetki testleri |
 
