@@ -41,11 +41,42 @@ docs/       Toplantı tutanakları, test raporları, CR kayıtları
 
 ## Kurulum
 
-> Proje iskeleti (DC-01) tamamlandığında bu bölüm güncellenecektir.
-
 1. Repoyu klonlayın: `git clone <repo-url>`
 2. `.env.example` dosyasını `.env` olarak kopyalayın ve değerleri doldurun.
-3. Backend ve frontend çalıştırma adımları: _DC-01 ile eklenecek_
+3. Veritabanını oluşturun ve şemayı yükleyin (MySQL 8.0.16 ve üstü):
+   ```bash
+   mysql -u root -p < db/schema.sql
+   ```
+4. (İsteğe bağlı) Demo verisini yükleyin:
+   ```bash
+   mysql -u root -p diamondcode < db/seed.sql
+   ```
+5. Backend ve frontend çalıştırma adımları: _DC-01 ile eklenecek_
+
+## Demo hesapları (seed)
+
+Tümünün şifresi: **Demo1234!** _(seed'deki hash bu şifre için üretilmiştir)_
+
+| Rol | E-posta |
+|---|---|
+| Yönetici | admin@demo.local |
+| Doktor | doktor@demo.local |
+| Hasta | hasta@demo.local |
+| Bakıcı | bakici@demo.local |
+
+## Veritabanı yapısı
+
+`db/schema.sql` — 12 tablo (MySQL 8, InnoDB, utf8mb4):
+`Roles · Users · Patients · Doctors · PatientAssignments · HealthReadings · ECGRecords · LaboratoryResults · AlertRules · Alerts · Reports · AuditLogs`
+
+- Zamanlar **UTC** saklanır, kullanıcıya Europe/Istanbul gösterilir.
+- `condition_params` ve `evidence_reading_ids` **JSON** alanlardır.
+- **AuditLogs salt-eklemedir:** üretimde uygulama DB kullanıcısına bu tabloda UPDATE/DELETE vermeyin (`db/schema.sql` sonundaki GRANT notuna bakın).
+- SRS'te öneri [Ö] olan PostgreSQL yerine **MySQL 8** kullanıldı; veri modeli aynen korundu.
+
+### Demo akışı
+
+Seed'de kan şekeri `110 → 180` yüklüdür; tetikleyici `260` ölçümü ve örnek uyarı **bilinçli olarak eklenmedi**. Demoda `260`'ı canlı girip kural motorunun uyarıyı o an üretmesini gösterin (BR-18).
 
 ## Çalışma kuralları
 
