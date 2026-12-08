@@ -1,0 +1,27 @@
+"""Akıllı Yaşlı Sağlığı İzleme ve Erken Uyarı Sistemi - API giriş noktası.
+
+Çalıştırma (backend klasöründen):
+    uvicorn app.main:app --reload
+"""
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.api import health
+from app.core.config import settings
+
+app = FastAPI(
+    title="DiamondCode - Yaşlı Sağlığı İzleme API",
+    version="0.1.0",
+    description="Diamond Code SRS'ine göre geliştirilen MVP API'si.",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[settings.FRONTEND_ORIGIN],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Tüm uç noktalar /api altında toplanır.
+app.include_router(health.router, prefix="/api")
