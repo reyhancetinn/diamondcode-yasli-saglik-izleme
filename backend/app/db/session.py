@@ -10,7 +10,15 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import settings
 
-engine = create_engine(settings.database_url, pool_pre_ping=True, pool_recycle=3600)
+# BR-05: tüm zamanlar UTC saklanır. Her bağlantının saat dilimi UTC'ye ayarlanır;
+# böylece CURRENT_TIMESTAMP / NOW() bilgisayarın yerel saatinden (ör. Türkiye, +03:00)
+# bağımsız olarak UTC yazar. Kullanıcıya gösterirken Europe/Istanbul'a çevrilir.
+engine = create_engine(
+    settings.database_url,
+    pool_pre_ping=True,
+    pool_recycle=3600,
+    connect_args={"init_command": "SET time_zone = '+00:00'"},
+)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 
 
