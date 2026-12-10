@@ -18,7 +18,7 @@ body { margin: 0; }
   background: #0b3d5c;
   color: #fff;
 }
-.topbar nav { display: flex; gap: 1rem; }
+.topbar nav { display: flex; gap: 1rem; align-items: center; }
 .topbar a {
   color: #fff;
   text-decoration: none;
@@ -45,3 +45,52 @@ body { margin: 0; }
   border-left: 4px solid #0b3d5c;
   background: #f2f6f9;
 }
+
+/* ---------------- Formlar (DC-05) ---------------- */
+.topbar-user { opacity: 0.9; font-size: 0.9rem; }
+
+.form-card { max-width: 560px; }
+.form-card form { display: flex; flex-direction: column; }
+.form-card label { font-weight: 600; margin-top: 1rem; margin-bottom: 0.3rem; }
+
+input[type='text'], input[type='email'], input[type='password'], input[type='tel'],
+input[type='date'], input[type='number'], input:not([type]), select {
+  font-size: 1rem;
+  min-height: 48px;
+  padding: 0.5rem 0.75rem;
+  border: 2px solid #5b6b78;
+  border-radius: 8px;
+  background: #fff;
+  color: #111;
+}
+input:focus, select:focus, button:focus-visible, a:focus-visible {
+  outline: 3px solid #f2a900;
+  outline-offset: 2px;
+}
+
+fieldset { border: 2px solid #d0d9e0; border-radius: 8px; padding: 0.75rem 1rem; margin: 0; }
+legend { font-weight: 700; padding: 0 0.4rem; }
+.radio-group { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; }
+.form-card label.radio, .form-card label.checkbox {
+  font-weight: 400; margin: 0; display: inline-flex; align-items: center; gap: 0.5rem; min-height: 48px;
+}
+input[type='radio'], input[type='checkbox'] { width: 24px; height: 24px; }
+
+.hint { font-size: 0.85rem; color: #444; margin: 0.25rem 0 0; }
+.kvkk { margin-top: 1.25rem; padding: 0.75rem 1rem; background: #f2f6f9; border-radius: 8px; font-size: 0.9rem; }
+.kvkk p { margin-top: 0; }
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 48px; padding: 0.5rem 1.25rem; margin-top: 1.25rem;
+  font-size: 1rem; font-weight: 700; border-radius: 8px; border: 2px solid transparent;
+  cursor: pointer; text-decoration: none;
+}
+.btn-primary { background: #0b3d5c; color: #fff; }
+.btn-primary:hover { background: #072b41; }
+.btn-primary:disabled { background: #6b8597; cursor: wait; }
+.btn-light { background: #fff; color: #0b3d5c; margin-top: 0; }
+
+.alert { margin: 1rem 0 0; padding: 0.75rem 1rem; border-radius: 8px; font-weight: 600; }
+.alert-error { background: #fde2e1; color: #8a1c14; border-left: 4px solid #8a1c14; }
+.alert-ok { background: #d8f3dc; color: #0b5d1e; border-left: 4px solid #0b5d1e; }

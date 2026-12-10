@@ -1,24 +1,74 @@
-import { BrowserRouter, Link, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Link, Route, Routes, useNavigate } from 'react-router-dom'
+import { AuthProvider, useAuth } from './auth/AuthContext'
+import { ROLE_LABELS } from './auth/roles'
+import ProtectedRoute from './auth/ProtectedRoute'
+import DashboardPage from './pages/DashboardPage'
 import HomePage from './pages/HomePage'
 import LoginPage from './pages/LoginPage'
+import RegisterPage from './pages/RegisterPage'
 
-// Sayfa yönlendirmeleri burada. Yeni ekranlar (paneller vb.) buraya eklenir.
+// Üst menü: giriş yapılmışsa role göre bağlantılar, değilse Giriş / Kayıt.
+// Yeni sayfa ekleyenler buraya kendi bağlantılarını rol koşuluyla ekler.
+function TopBar() {
+  const { user, logout } = useAuth()
+  const navigate = useNavigate()
+
+  return (
+    <header className="topbar">
+      <strong>DiamondCode</strong>
+      <nav>
+        <Link to="/">Ana sayfa</Link>
+        {user ? (
+          <>
+            <Link to="/panel">Panelim</Link>
+            <span className="topbar-user">
+              {user.full_name} · {ROLE_LABELS[user.role]}
+            </span>
+            <button
+              type="button"
+              className="btn btn-light"
+              onClick={() => {
+                logout()
+                navigate('/giris')
+              }}
+            >
+              Çıkış
+            </button>
+          </>
+        ) : (
+          <>
+            <Link to="/giris">Giriş</Link>
+            <Link to="/kayit">Kayıt ol</Link>
+          </>
+        )}
+      </nav>
+    </header>
+  )
+}
+
+// Sayfa yönlendirmeleri burada. Yeni ekranlar (paneller vb.) buraya eklenir;
+// giriş gerektirenler ProtectedRoute ile sarılır.
 export default function App() {
   return (
-    <BrowserRouter>
-      <header className="topbar">
-        <strong>DiamondCode</strong>
-        <nav>
-          <Link to="/">Ana sayfa</Link>
-          <Link to="/giris">Giriş</Link>
-        </nav>
-      </header>
-      <main className="container">
-        <Routes>
-          <Route path="/" element={<HomePage />} />
-          <Route path="/giris" element={<LoginPage />} />
-        </Routes>
-      </main>
-    </BrowserRouter>
+    <AuthProvider>
+      <BrowserRouter>
+        <TopBar />
+        <main className="container">
+          <Routes>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/giris" element={<LoginPage />} />
+            <Route path="/kayit" element={<RegisterPage />} />
+            <Route
+              path="/panel"
+              element={
+                <ProtectedRoute>
+                  <DashboardPage />
+                </ProtectedRoute>
+              }
+            />
+          </Routes>
+        </main>
+      </BrowserRouter>
+    </AuthProvider>
   )
 }
