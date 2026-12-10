@@ -6,7 +6,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import auth, health
+from app.api import admin_users, auth, health
 from app.core.config import settings
 
 app = FastAPI(
@@ -26,3 +26,4 @@ app.add_middleware(
 # Tüm uç noktalar /api altında toplanır.
 app.include_router(health.router, prefix="/api")
 app.include_router(auth.router, prefix="/api")
+app.include_router(admin_users.router, prefix="/api")
