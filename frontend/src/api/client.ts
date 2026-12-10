@@ -1,15 +1,110 @@
 // Backend ile konuşan tek yer. Diğer sayfalar isteklerini buradan yapar.
-// Giriş (DC-03) eklenince JWT token burada isteğe eklenecek.
+// Giriş yapılmışsa JWT token her isteğe otomatik eklenir (DC-05).
 
-export async function apiGet<T>(path: string): Promise<T> {
-  const response = await fetch(`/api${path}`)
-  if (!response.ok) {
-    throw new Error(`İstek başarısız: ${response.status}`)
+const TOKEN_KEY = 'dc_token'
+
+export function getToken(): string | null {
+  try {
+    return localStorage.getItem(TOKEN_KEY)
+  } catch {
+    return null
   }
-  return response.json() as Promise<T>
 }
 
+export function setToken(token: string | null) {
+  try {
+    if (token) localStorage.setItem(TOKEN_KEY, token)
+    else localStorage.removeItem(TOKEN_KEY)
+  } catch {
+    // Tarayıcı depolamaya izin vermiyorsa oturum yalnızca bu sekmede kalır.
+  }
+}
+
+/** Backend'in döndürdüğü hata (status kodu + Türkçe mesaj). */
+export class ApiError extends Error {
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
+// FastAPI hata gövdesinden okunabilir mesaj çıkarır.
+function errorMessage(status: number, body: unknown): string {
+  const detail = (body as { detail?: unknown } | null)?.detail
+  if (typeof detail === 'string') return detail
+  if (Array.isArray(detail) && detail.length > 0) {
+    const msg = String((detail[0] as { msg?: string }).msg ?? '')
+    return msg.replace(/^Value error, /, '') || 'Girilen bilgiler geçersiz.'
+  }
+  if (status >= 500) return 'Sunucuda bir hata oluştu. Lütfen tekrar deneyin.'
+  return `İstek başarısız (${status}).`
+}
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const headers: Record<string, string> = {}
+  const token = getToken()
+  if (token) headers.Authorization = `Bearer ${token}`
+  if (body !== undefined) headers['Content-Type'] = 'application/json'
+
+  let response: Response
+  try {
+    response = await fetch(`/api${path}`, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+  } catch {
+    throw new ApiError(0, "Sunucuya ulaşılamadı. Backend çalışıyor mu?")
+  }
+
+  const data = await response.json().catch(() => null)
+  if (!response.ok) throw new ApiError(response.status, errorMessage(response.status, data))
+  return data as T
+}
+
+export const apiGet = <T>(path: string) => request<T>('GET', path)
+export const apiPost = <T>(path: string, body?: unknown) => request<T>('POST', path, body)
+export const apiPatch = <T>(path: string, body?: unknown) => request<T>('PATCH', path, body)
+
+// ---------------------------------------------------------------- tipler
 export type HealthResponse = {
   status: string
   database: 'ok' | 'unreachable'
+}
+
+export type Role = 'HASTA' | 'DOKTOR' | 'BAKICI' | 'YONETICI'
+
+export type UserInfo = {
+  user_id: number
+  email: string
+  full_name: string
+  role: Role
+}
+
+export type LoginResponse = {
+  access_token: string
+  token_type: string
+  expires_in_minutes: number
+  user: UserInfo
+}
+
+export type RegisterRequest = {
+  full_name: string
+  email: string
+  password: string
+  phone?: string
+  role: 'HASTA' | 'DOKTOR' | 'BAKICI'
+  kvkk_consent: boolean
+  birth_date?: string
+  height_cm?: number
+  gender?: string
+  license_no?: string
+  specialty?: string
+  institution?: string
+}
+
+export type RegisterResponse = {
+  user_id: number
+  message: string
 }
