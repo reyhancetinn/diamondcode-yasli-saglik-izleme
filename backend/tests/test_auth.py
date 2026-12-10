@@ -1,0 +1,142 @@
+"""DC-03: kayıt ve giriş testleri (veritabanı gerekir).
+
+Seed hesapları: hasta@demo.local / doktor@demo.local ... şifre Demo1234!
+"""
+from sqlalchemy import text
+
+PATIENT = {
+    "full_name": "Test Hasta",
+    "email": "yeni.hasta@test.local",
+    "password": "Sifre1234",
+    "role": "HASTA",
+    "kvkk_consent": True,
+    "birth_date": "1950-05-10",
+    "height_cm": 165,
+}
+
+
+def _count(db, sql, **params):
+    return db.execute(text(sql), params).scalar()
+
+
+# ---------------------------------------------------------------- kayıt
+def test_register_patient_creates_inactive_account(client, db):
+    r = client.post("/api/auth/register", json=PATIENT)
+    assert r.status_code == 201
+    uid = r.json()["user_id"]
+    assert _count(db, "SELECT is_active FROM Users WHERE user_id = :u", u=uid) == 0
+    assert _count(db, "SELECT COUNT(*) FROM Patients WHERE user_id = :u AND kvkk_consent_at IS NOT NULL", u=uid) == 1
+    assert _count(db, "SELECT COUNT(*) FROM AuditLogs WHERE action_type = 'KVKK_CONSENT' AND user_id = :u", u=uid) == 1
+
+
+def test_password_is_stored_hashed(client, db):
+    uid = client.post("/api/auth/register", json=PATIENT).json()["user_id"]
+    stored = db.execute(text("SELECT password_hash FROM Users WHERE user_id = :u"), {"u": uid}).scalar()
+    assert stored != PATIENT["password"] and stored.startswith("$2b$")
+
+
+def test_register_caregiver_logs_kvkk_consent(client, db):
+    body = {**PATIENT, "email": "bakici2@test.local", "role": "BAKICI"}
+    del body["birth_date"], body["height_cm"]
+    r = client.post("/api/auth/register", json=body)
+    assert r.status_code == 201
+    uid = r.json()["user_id"]
+    assert _count(db, "SELECT COUNT(*) FROM AuditLogs WHERE action_type = 'KVKK_CONSENT' AND user_id = :u", u=uid) == 1
+
+
+def test_register_doctor_with_license(client, db):
+    body = {**PATIENT, "email": "dr.yeni@test.local", "role": "DOKTOR",
+            "license_no": "TEST-998877", "specialty": "Dahiliye"}
+    r = client.post("/api/auth/register", json=body)
+    assert r.status_code == 201
+    assert _count(db, "SELECT COUNT(*) FROM Doctors WHERE license_no = 'TEST-998877'") == 1
+
+
+def test_admin_role_cannot_be_requested(client):
+    r = client.post("/api/auth/register", json={**PATIENT, "role": "YONETICI"})
+    assert r.status_code == 422
+
+
+def test_doctor_without_license_is_rejected(client):
+    body = {**PATIENT, "email": "dr.ruhsatsiz@test.local", "role": "DOKTOR", "specialty": "Dahiliye"}
+    assert client.post("/api/auth/register", json=body).status_code == 422
+
+
+def test_register_without_kvkk_consent_is_rejected(client):
+    assert client.post("/api/auth/register", json={**PATIENT, "kvkk_consent": False}).status_code == 422
+
+
+def test_patient_without_height_is_rejected(client):
+    body = {**PATIENT}
+    del body["height_cm"]
+    assert client.post("/api/auth/register", json=body).status_code == 422
+
+
+def test_weak_password_is_rejected(client):
+    assert client.post("/api/auth/register", json={**PATIENT, "password": "sadeceharf"}).status_code == 422
+
+
+def test_duplicate_email_is_rejected(client):
+    body = {**PATIENT, "email": "hasta@demo.local"}
+    assert client.post("/api/auth/register", json=body).status_code == 409
+
+
+def test_duplicate_license_is_rejected(client, db):
+    existing = db.execute(text("SELECT license_no FROM Doctors LIMIT 1")).scalar()
+    body = {**PATIENT, "email": "dr.kopya@test.local", "role": "DOKTOR",
+            "license_no": existing, "specialty": "Dahiliye"}
+    assert client.post("/api/auth/register", json=body).status_code == 409
+
+
+# ---------------------------------------------------------------- giriş
+def test_login_success_returns_token_and_me_works(client, db):
+    r = client.post("/api/auth/login", json={"email": "hasta@demo.local", "password": "Demo1234!"})
+    assert r.status_code == 200
+    data = r.json()
+    assert data["user"]["role"] == "HASTA"
+    me = client.get("/api/auth/me", headers={"Authorization": f"Bearer {data['access_token']}"})
+    assert me.status_code == 200 and me.json()["email"] == "hasta@demo.local"
+    assert _count(db, "SELECT COUNT(*) FROM AuditLogs WHERE action_type='LOGIN' AND outcome='SUCCESS' AND user_id=3") >= 1
+
+
+def test_login_email_is_case_insensitive(client):
+    r = client.post("/api/auth/login", json={"email": "HASTA@demo.local", "password": "Demo1234!"})
+    assert r.status_code == 200
+
+
+def test_login_wrong_password_increments_counter(client, db):
+    r = client.post("/api/auth/login", json={"email": "hasta@demo.local", "password": "yanlis123"})
+    assert r.status_code == 401
+    assert _count(db, "SELECT failed_login_count FROM Users WHERE user_id = 3") == 1
+    assert _count(db, "SELECT COUNT(*) FROM AuditLogs WHERE action_type='LOGIN' AND outcome='FAILURE' AND user_id=3") >= 1
+
+
+def test_unknown_email_gives_same_error(client):
+    r = client.post("/api/auth/login", json={"email": "yok@demo.local", "password": "Demo1234!"})
+    assert r.status_code == 401
+    assert r.json()["detail"] == "E-posta veya şifre hatalı."
+
+
+def test_five_wrong_passwords_lock_account(client):
+    for _ in range(5):
+        client.post("/api/auth/login", json={"email": "hasta@demo.local", "password": "yanlis123"})
+    # Doğru şifre bile kilitliyken kabul edilmez.
+    r = client.post("/api/auth/login", json={"email": "hasta@demo.local", "password": "Demo1234!"})
+    assert r.status_code == 423
+
+
+def test_inactive_account_cannot_login(client):
+    client.post("/api/auth/register", json=PATIENT)
+    r = client.post("/api/auth/login", json={"email": PATIENT["email"], "password": PATIENT["password"]})
+    assert r.status_code == 403
+    assert "onay" in r.json()["detail"]
+
+
+def test_successful_login_resets_counter(client, db):
+    client.post("/api/auth/login", json={"email": "hasta@demo.local", "password": "yanlis123"})
+    client.post("/api/auth/login", json={"email": "hasta@demo.local", "password": "Demo1234!"})
+    assert _count(db, "SELECT failed_login_count FROM Users WHERE user_id = 3") == 0
+
+
+def test_me_without_token_returns_401(client):
+    assert client.get("/api/auth/me").status_code == 401
