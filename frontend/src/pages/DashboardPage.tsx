@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
 import { ROLE_LABELS } from '../auth/roles'
 
@@ -13,6 +14,13 @@ export default function DashboardPage() {
       <p>
         Rolünüz: <span className="badge badge-ok">{ROLE_LABELS[user.role]}</span>
       </p>
+      {user.role === 'YONETICI' && (
+        <ul className="link-list">
+          <li>
+            <Link to="/yonetici/onay-bekleyenler">Onay bekleyen hesaplar →</Link>
+          </li>
+        </ul>
+      )}
       <p className="muted">Rolünüze özel panel hazırlanıyor.</p>
       <p className="disclaimer">Bu sistem bir tanı aracı değildir ve acil durum hizmeti yerine geçmez.</p>
     </section>

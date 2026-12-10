@@ -41,7 +41,7 @@ type FormState = {
   role: RequestedRole
   birth_date: string
   height_cm: string
-  gender: string
+  gender: '' | 'K' | 'E'
   license_no: string
   specialty: string
   institution: string
@@ -194,10 +194,10 @@ export default function RegisterPage() {
             />
 
             <label htmlFor="gender">Cinsiyet (isteğe bağlı)</label>
-            <select id="gender" value={form.gender} onChange={(e) => set('gender', e.target.value)}>
+            <select id="gender" value={form.gender} onChange={(e) => set('gender', e.target.value as FormState['gender'])}>
               <option value="">Belirtmek istemiyorum</option>
-              <option value="KADIN">Kadın</option>
-              <option value="ERKEK">Erkek</option>
+              <option value="K">Kadın</option>
+              <option value="E">Erkek</option>
             </select>
           </>
         )}

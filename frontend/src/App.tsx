@@ -2,6 +2,7 @@ import { BrowserRouter, Link, Route, Routes, useNavigate } from 'react-router-do
 import { AuthProvider, useAuth } from './auth/AuthContext'
 import { ROLE_LABELS } from './auth/roles'
 import ProtectedRoute from './auth/ProtectedRoute'
+import AdminPendingUsersPage from './pages/AdminPendingUsersPage'
 import DashboardPage from './pages/DashboardPage'
 import HomePage from './pages/HomePage'
 import LoginPage from './pages/LoginPage'
@@ -21,6 +22,7 @@ function TopBar() {
         {user ? (
           <>
             <Link to="/panel">Panelim</Link>
+            {user.role === 'YONETICI' && <Link to="/yonetici/onay-bekleyenler">Onay bekleyenler</Link>}
             <span className="topbar-user">
               {user.full_name} · {ROLE_LABELS[user.role]}
             </span>
@@ -63,6 +65,14 @@ export default function App() {
               element={
                 <ProtectedRoute>
                   <DashboardPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/yonetici/onay-bekleyenler"
+              element={
+                <ProtectedRoute roles={['YONETICI']}>
+                  <AdminPendingUsersPage />
                 </ProtectedRoute>
               }
             />
