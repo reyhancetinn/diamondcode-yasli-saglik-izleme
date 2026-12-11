@@ -44,7 +44,7 @@ class RegisterRequest(BaseModel):
     # Hasta için zorunlu
     birth_date: date | None = None
     height_cm: float | None = Field(default=None, ge=100, le=230)
-    gender: str | None = Field(default=None, max_length=10)
+    gender: Literal["K", "E"] | None = None   # K: kadın, E: erkek (seed ile aynı biçim)
 
     # Doktor için zorunlu
     license_no: str | None = Field(default=None, min_length=3, max_length=30)
@@ -163,8 +163,18 @@ def authenticate(db: Session, email: str, password: str, ip: str | None) -> dict
 
     # Şifre doğru. Pasif hesap bilgisi yalnızca doğru şifreden sonra söylenir.
     if not user["is_active"]:
-        log_action(db, "LOGIN", "DENIED", user_id=user["user_id"], ip_address=ip, details="hesap onay bekliyor")
+        rejected = db.execute(
+            text(
+                "SELECT 1 FROM AuditLogs WHERE entity_type = 'Users' AND entity_id = :id "
+                "AND action_type = 'ACCOUNT_REJECTED' LIMIT 1"
+            ),
+            {"id": user["user_id"]},
+        ).first()
+        reason = "kayıt talebi reddedilmiş" if rejected else "hesap onay bekliyor"
+        log_action(db, "LOGIN", "DENIED", user_id=user["user_id"], ip_address=ip, details=reason)
         db.commit()
+        if rejected:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Kayıt talebiniz yönetici tarafından reddedildi.")
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Hesabınız yönetici onayı bekliyor.")
 
     return dict(user)

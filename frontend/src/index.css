@@ -94,3 +94,18 @@ input[type='radio'], input[type='checkbox'] { width: 24px; height: 24px; }
 .alert { margin: 1rem 0 0; padding: 0.75rem 1rem; border-radius: 8px; font-weight: 600; }
 .alert-error { background: #fde2e1; color: #8a1c14; border-left: 4px solid #8a1c14; }
 .alert-ok { background: #d8f3dc; color: #0b5d1e; border-left: 4px solid #0b5d1e; }
+
+/* ---------------- Tablolar ve küçük butonlar (DC-06) ---------------- */
+.table-wrap { overflow-x: auto; margin-top: 1rem; }
+.data-table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+.data-table th { text-align: left; background: #0b3d5c; color: #fff; padding: 0.6rem 0.75rem; }
+.data-table td { border-bottom: 1px solid #d0d9e0; padding: 0.6rem 0.75rem; vertical-align: top; }
+.data-table tr:nth-child(even) td { background: #f6f9fb; }
+.data-table .actions { white-space: nowrap; }
+.btn-small { margin-top: 0; margin-right: 0.5rem; padding: 0.4rem 0.9rem; }
+.btn-danger { background: #fff; color: #8a1c14; border-color: #8a1c14; }
+.btn-danger:hover { background: #fde2e1; }
+.btn-danger:disabled, .btn-primary:disabled { opacity: 0.6; cursor: wait; }
+.link-list { list-style: none; padding: 0; }
+.link-list li { margin: 0.5rem 0; }
+.link-list a { font-weight: 700; color: #0b3d5c; font-size: 1.05rem; }

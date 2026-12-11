@@ -98,10 +98,28 @@ export type RegisterRequest = {
   kvkk_consent: boolean
   birth_date?: string
   height_cm?: number
-  gender?: string
+  gender?: 'K' | 'E'
   license_no?: string
   specialty?: string
   institution?: string
+}
+
+export type PendingUser = {
+  user_id: number
+  full_name: string
+  email: string
+  phone: string | null
+  requested_role: Role
+  created_at: string
+  license_no: string | null
+  specialty: string | null
+  institution: string | null
+}
+
+export type DecisionResult = {
+  user_id: number
+  is_active: boolean
+  message: string
 }
 
 export type RegisterResponse = {
