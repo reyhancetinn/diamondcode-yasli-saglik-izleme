@@ -1,0 +1,60 @@
+# Test Senaryoları ve Hata Kayıtları
+
+Yönerge Bölüm 5 ("Test, Hata Takibi ve Müşteri Kabulü") ve rapor bölüm 8 ile 10 için ortak kayıt.
+
+- En az 6 senaryo; olumlu ve olumsuz durumlar birlikte.
+- En az bir **yetkisiz rol** testi ve en az bir **geçersiz veri** testi (aşağıda 🔒 ve ⚠️ ile işaretli).
+- **Otomatik** testler her PR'da GitHub Actions (CI) ile MySQL 8 üzerinde çalışır. `Sonuç` sütunu son CI çalışmasını gösterir.
+
+**Tür:** ✅ olumlu · ❌ olumsuz · 🔒 yetkisiz rol · ⚠️ geçersiz veri
+
+---
+
+## Test senaryoları
+
+| Kod | Senaryo | Beklenen sonuç | Tür | SRS | Doğrulama | İş / PR | Sonuç |
+|---|---|---|---|---|---|---|---|
+| TC-01 | Geçerli bilgilerle ve KVKK onayıyla hasta kaydı | Hesap **pasif** açılır; KVKK onay zamanı ve denetim kaydı yazılır | ✅ | FR-01 | `test_auth.py::test_register_patient_creates_inactive_account` + tarayıcı | #3 / PR #26, #27 | Başarılı |
+| TC-02 | KVKK onayı verilmeden kayıt | Kayıt reddedilir; "KVKK aydınlatma metnini onaylamanız gerekir" | ⚠️ | FR-01 | `test_auth.py::test_register_without_kvkk_consent_is_rejected` + tarayıcı | #3 / PR #26, #27 | Başarılı |
+| TC-03 | Kayıt ekranında "Yönetici" rolü talep etme | Kayıt reddedilir (yönetici rolü kayıtla alınamaz) | 🔒 ⚠️ | FR-01, BR-26 | `test_auth.py::test_admin_role_cannot_be_requested` | #3 / PR #26 | Başarılı |
+| TC-04 | Ruhsat numarası olmadan doktor kaydı | Kayıt reddedilir | ⚠️ | FR-09 | `test_auth.py::test_doctor_without_license_is_rejected` | #3 / PR #26 | Başarılı |
+| TC-05 | Aynı e-posta veya aynı ruhsat no ile ikinci kayıt | Kayıt reddedilir (409) | ❌ | FR-01, FR-09 | `test_auth.py::test_duplicate_email_is_rejected`, `test_duplicate_license_is_rejected` | #3 / PR #26 | Başarılı |
+| TC-06 | Yönetici onayı bekleyen hesapla giriş | Giriş reddedilir; "Hesabınız yönetici onayı bekliyor" | ❌ | FR-01 | `test_auth.py::test_inactive_account_cannot_login` + tarayıcı | #3 / PR #26, #27 | Başarılı |
+| TC-07 | Aktif hesapla doğru e-posta ve şifreyle giriş | 30 dk geçerli oturum açılır; role göre menü görünür; giriş denetim kaydına yazılır | ✅ | FR-04, FR-05 | `test_auth.py::test_login_success_returns_token_and_me_works` + tarayıcı | #3, #5 / PR #26, #27 | Başarılı |
+| TC-08 | 5 kez yanlış şifre girilmesi | Hesap 15 dk kilitlenir; kilitliyken doğru şifre de kabul edilmez | ❌ | FR-04 | `test_auth.py::test_five_wrong_passwords_lock_account` | #3 / PR #26 | Başarılı |
+| TC-09 | Süresi dolmuş, sahte imzalı veya bozuk oturum belirteciyle istek | İstek reddedilir (401) | ❌ ⚠️ | FR-05 | `test_deps.py::test_expired_token_returns_401`, `test_security.py::test_token_signed_with_other_secret_is_rejected` | #4 / PR #25 | Başarılı |
+| TC-10 | Bakıcının yalnızca doktora açık bir işlemi denemesi | Erişim engellenir (403); deneme denetim kaydına `ACCESS_DENIED` olarak yazılır | 🔒 | BR-26, BR-31 | `test_deps.py::test_wrong_role_returns_403_and_is_audited` | #4 / PR #25 | Başarılı |
+| TC-11 | Yöneticinin bekleyen hesabı onaylaması | Hesap aktif olur, kullanıcı giriş yapabilir; denetim kaydı yazılır | ✅ | FR-01 | `test_admin_users.py::test_approve_activates_account_and_user_can_login` + tarayıcı | #11 / PR #30 | Başarılı |
+| TC-12 | Yöneticinin kayıt talebini reddetmesi | Hesap pasif kalır, listeden çıkar; girişte "Kayıt talebiniz reddedildi" | ❌ | FR-01 | `test_admin_users.py::test_reject_keeps_account_inactive_and_hides_it` + tarayıcı | #11 / PR #30 | Başarılı |
+| TC-13 | Hasta, doktor veya bakıcının hesap onay ekranını açması | Erişim engellenir (403 / "Yetkiniz yok") | 🔒 | BR-26 | `test_admin_users.py::test_non_admin_roles_are_forbidden` + tarayıcı | #11 / PR #30 | Başarılı |
+| TC-14 | Yönetici onay listesinde sağlık verisi | Listede doğum tarihi, boy, cinsiyet, ölçüm gibi sağlık verisi bulunmaz | ❌ | BR-27 | `test_admin_users.py::test_pending_list_contains_no_health_data` | #11 / PR #30 | Başarılı |
+| TC-15 | Aktif "kan şekeri ≥ 250 → WARNING" kuralı varken 260 mg/dL ölçüm | WARNING uyarısı oluşur; kural sürümü, tetikleyen ölçüm ve kanıt kaydedilir | ✅ | FR-28, FR-29 | `test_rule_engine.py::test_threshold_creates_alert_with_required_fields` | #13 / PR #29 | Başarılı |
+| TC-16 | Aynı kural varken 240 mg/dL ölçüm | Uyarı oluşmaz | ❌ | FR-28 | `test_rule_engine.py::test_threshold_not_met_creates_no_alert` | #13 / PR #29 | Başarılı |
+| TC-17 | Taslak (DRAFT), onaylı ama aktif olmayan veya emekli (RETIRED) kural | Hiçbir ölçümde uyarı üretmez | ❌ | BR-13, FR-27 | `test_rule_engine.py::test_only_active_rules_produce_alerts` | #13 / PR #29 | Başarılı |
+| TC-18 | Trend kuralı (N=3, artış): [100, 105, 111] ve [100, 105, 103] | İlkinde uyarı oluşur (3 ölçüm kanıt olarak yazılır), ikincisinde oluşmaz | ✅ ❌ | FR-24, FR-29 | `test_rule_engine.py::test_check_trend_matches_srs_examples`, `test_trend_increasing_creates_alert_with_all_evidence`, `test_trend_not_strictly_increasing_creates_no_alert` | #13 / PR #29 | Başarılı |
+| TC-19 | Aynı kural 3 kez tetiklenir; ardından uyarı kapatılıp tekrar tetiklenir | Tek uyarı açılır, sayaç 3 olur; kapatıldıktan sonraki tetikleme yeni uyarı açar | ✅ | FR-30, BR-18 | `test_rule_engine.py::test_three_triggers_make_one_alert_with_counter_three`, `test_new_alert_after_resolved` | #13 / PR #29 | Başarılı |
+| TC-20 | İptal edilmiş (VOIDED) ölçüm | Kural değerlendirmesine ve trend hesabına katılmaz | ❌ | FR-20 | `test_rule_engine.py::test_voided_reading_is_not_evaluated`, `test_trend_skips_voided_readings` | #13 / PR #29 | Başarılı |
+| TC-21 | Hastaya özel ≥ 200 kuralı ve genel ≥ 250 kuralı birlikte | Yalnızca hastaya özel kural çalışır, genel kural uyarı üretmez | ✅ | BR-17 | `test_rule_engine.py::test_patient_specific_rule_overrides_global_rule_of_same_kind` | #13 / PR #29 | Başarılı |
+| TC-22 | URGENT önem derecesindeki uyarı | Mesajda "müdahale garantisi vermez" ifadesi yer alır | ✅ | BR-15 | `test_rule_engine.py::test_urgent_message_contains_disclaimer` | #13 / PR #29 | Başarılı |
+| TC-23 | Kayıtta cinsiyet olarak "KADIN" gönderilmesi | Reddedilir; yalnızca `K` / `E` kabul edilir | ⚠️ | — | `test_admin_users.py::test_gender_accepts_only_k_or_e` | #11 / PR #30 | Başarılı |
+
+> **Kural motoru kod kapsamı (NFR-28):** `app/services/rule_engine.py` için %98 (hedef ≥ %80).
+
+---
+
+## Bulunan ve düzeltilen hatalar
+
+| Kod | Hata | Nasıl bulundu | Düzeltme | Tekrar test |
+|---|---|---|---|---|
+| H-01 | Zaman damgaları bilgisayarın yerel saatiyle (Türkiye, +03:00) kaydediliyordu; SRS tüm zamanların UTC saklanmasını istiyor (BR-05) | DC-06 tarayıcı denemesinde kayıt saatleri 3 saat kaymış göründü | Veritabanı bağlantısının saat dilimi `+00:00` yapıldı (PR #30) | `test_admin_users.py::test_timestamps_are_stored_in_utc` · Başarılı |
+| H-02 | Cinsiyet iki farklı biçimde saklanıyordu (seed `K`, kayıt formu `KADIN`) | Kod incelemesi | Form ve backend yalnızca `K` / `E` kabul ediyor (PR #30) | TC-23 · Başarılı |
+
+---
+
+## Yeni test eklerken
+
+1. Kendi modülünün testini `backend/tests/test_<modül>.py` dosyasına yaz.
+2. Bu tabloya **sıradaki boş koddan** (TC-24, TC-25 …) satır ekle. Her satırda SRS gereksinimi, test fonksiyonunun adı ve issue/PR numarası olsun.
+3. Her uç nokta için en az bir 🔒 yetkisiz rol ve bir ⚠️ geçersiz veri senaryosu olmalı.
+4. PR açıklamasının "Nasıl test edildi?" kısmına TC kodlarını yaz.
+5. Test sırasında bir hata bulursan GitHub'da **hata** şablonuyla issue aç; düzeltince buradaki hata tablosuna ekle ve tekrar test ettiğin testi yaz.
