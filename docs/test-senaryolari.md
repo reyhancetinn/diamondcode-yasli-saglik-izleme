@@ -48,6 +48,7 @@ Yönerge Bölüm 5 ("Test, Hata Takibi ve Müşteri Kabulü") ve rapor bölüm 8
 |---|---|---|---|---|
 | H-01 | Zaman damgaları bilgisayarın yerel saatiyle (Türkiye, +03:00) kaydediliyordu; SRS tüm zamanların UTC saklanmasını istiyor (BR-05) | DC-06 tarayıcı denemesinde kayıt saatleri 3 saat kaymış göründü | Veritabanı bağlantısının saat dilimi `+00:00` yapıldı (PR #30) | `test_admin_users.py::test_timestamps_are_stored_in_utc` · Başarılı |
 | H-02 | Cinsiyet iki farklı biçimde saklanıyordu (seed `K`, kayıt formu `KADIN`) | Kod incelemesi | Form ve backend yalnızca `K` / `E` kabul ediyor (PR #30) | TC-23 · Başarılı |
+| H-03 | Ölçüm eklerken gelecek tarihli `measured_at` kabul ediliyordu; laboratuvarda (`collected_at`) kontrol varken ölçümde eksikti | Ekip denemesinde yarının tarihiyle ölçüm girilerek bulundu (#36) | `measured_at`, şimdiki andan (5 dk tolerans) ileriyse 422 ile reddediliyor | `test_readings.py::test_future_measured_at_is_rejected` · Başarılı |
 
 ---
 

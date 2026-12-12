@@ -96,6 +96,18 @@ def test_wrong_unit_is_rejected(client, auth_header):
     assert _post(client, auth_header(SEED_USERS["hasta"]), body).status_code == 422
 
 
+def test_future_measured_at_is_rejected(client, auth_header):
+    # H-03 (#36): gelecek tarihli ölçüm zamanı reddedilmeli
+    body = _glucose(120, measured_at="2030-01-01T10:00:00Z")
+    assert _post(client, auth_header(SEED_USERS["hasta"]), body).status_code == 422
+
+
+def test_now_measured_at_is_accepted(client, auth_header):
+    # measured_at verilmeyince "şimdi" kullanılır ve kabul edilir (H-03 gerilemesi olmasın)
+    body = {"reading_type": "GLUCOSE", "value_primary": 120, "unit": "mg/dL"}
+    assert _post(client, auth_header(SEED_USERS["hasta"]), body).status_code == 201
+
+
 def test_valid_bp_is_accepted(client, auth_header):
     body = {"reading_type": "BP", "value_primary": 130, "value_secondary": 85, "unit": "mmHg",
             "measured_at": "2026-12-08 14:00:00"}
