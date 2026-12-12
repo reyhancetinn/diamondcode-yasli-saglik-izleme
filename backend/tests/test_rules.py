@@ -204,9 +204,16 @@ def test_unassigned_doctor_cannot_manage_patient_rule(client, db, auth_header, d
 
 # ================================================================ listeleme
 def test_list_filters_by_status(client, doctor):
-    create(client, doctor)
+    # Seed'deki kurallara güvenmeden kendi DRAFT ve ACTIVE kuralımızı oluştururuz.
+    draft_id = create(client, doctor).json()["rule_id"]
+    active_id = create(client, doctor, name="TEST - Aktif liste kuralı").json()["rule_id"]
+    client.post(f"/api/rules/{active_id}/validate", json={"source_reference": "Test"}, headers=doctor)
+    client.post(f"/api/rules/{active_id}/activate", headers=doctor)
+
     rules = client.get("/api/rules", params={"approval_status": "ACTIVE"}, headers=doctor).json()
-    assert rules and all(x["approval_status"] == "ACTIVE" for x in rules)
+    ids = [x["rule_id"] for x in rules]
+    assert active_id in ids and draft_id not in ids
+    assert all(x["approval_status"] == "ACTIVE" for x in rules)
 
 
 def test_list_rejects_unknown_status(client, doctor):
