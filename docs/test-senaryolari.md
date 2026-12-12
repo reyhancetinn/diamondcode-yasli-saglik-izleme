@@ -37,6 +37,14 @@ Yönerge Bölüm 5 ("Test, Hata Takibi ve Müşteri Kabulü") ve rapor bölüm 8
 | TC-21 | Hastaya özel ≥ 200 kuralı ve genel ≥ 250 kuralı birlikte | Yalnızca hastaya özel kural çalışır, genel kural uyarı üretmez | ✅ | BR-17 | `test_rule_engine.py::test_patient_specific_rule_overrides_global_rule_of_same_kind` | #13 / PR #29 | Başarılı |
 | TC-22 | URGENT önem derecesindeki uyarı | Mesajda "müdahale garantisi vermez" ifadesi yer alır | ✅ | BR-15 | `test_rule_engine.py::test_urgent_message_contains_disclaimer` | #13 / PR #29 | Başarılı |
 | TC-23 | Kayıtta cinsiyet olarak "KADIN" gönderilmesi | Reddedilir; yalnızca `K` / `E` kabul edilir | ⚠️ | — | `test_admin_users.py::test_gender_accepts_only_k_or_e` | #11 / PR #30 | Başarılı |
+| TC-24 | Doktorun yeni kan şekeri eşik kuralı oluşturması | Kural **DRAFT** ve sürüm 1 olarak açılır; denetim kaydına `RULE_CREATED` yazılır | ✅ | FR-27 | `test_rules.py::test_doctor_creates_rule_as_draft` | D1 | Başarılı |
+| TC-25 | Hasta, bakıcı veya yöneticinin kural oluşturması / durum değiştirmesi | Erişim engellenir (403); `ACCESS_DENIED` yazılır | 🔒 | BR-26, BR-31 | `test_rules.py::test_only_doctor_can_create_rule`, `test_only_doctor_can_change_rule_status` | D1 | Başarılı |
+| TC-26 | Geçersiz kural koşulu (ör. `=>` operatörü, sayı olmayan eşik, n=1 trend, MVP dışı tür) | Kural reddedilir (422) | ⚠️ | FR-27 | `test_rules.py::test_invalid_rule_data_is_rejected` | D1 | Başarılı |
+| TC-27 | Kaynak bilgisi olmadan klinik onay | Onay reddedilir (422) | ⚠️ | BR-13 | `test_rules.py::test_validate_without_source_is_rejected` | D1 | Başarılı |
+| TC-28 | DRAFT kuralı doğrudan ACTIVE yapma | Reddedilir (409); kural DRAFT kalır | ❌ | BR-13 | `test_rules.py::test_draft_cannot_be_activated_directly` | D1 | Başarılı |
+| TC-29 | DRAFT → CLINICALLY_VALIDATED → ACTIVE → RETIRED | Her geçiş başarılı; onaylayan doktor, kaynak ve zaman kaydedilir; her adım denetim kaydına yazılır | ✅ | BR-13, BR-31 | `test_rules.py::test_full_lifecycle_draft_validated_active_retired` | D1 | Başarılı |
+| TC-30 | Hastaya atanmamış doktorun o hastaya özel kural oluşturması / onaylaması | Erişim engellenir (403); kural listesinde de görünmez | 🔒 | BR-26 | `test_rules.py::test_unassigned_doctor_cannot_create_patient_rule`, `test_unassigned_doctor_cannot_manage_patient_rule` | D1 | Başarılı |
+| TC-31 | Aynı kural DRAFT, onaylı ve ACTIVE iken 200+ kan şekeri ölçümü | Yalnızca ACTIVE iken uyarı oluşur | ✅ ❌ | BR-13, FR-27 | `test_rules.py::test_only_activated_rule_produces_alert` | D1 | Başarılı |
 
 > **Kural motoru kod kapsamı (NFR-28):** `app/services/rule_engine.py` için %98 (hedef ≥ %80).
 
