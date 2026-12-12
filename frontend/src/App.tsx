@@ -6,6 +6,7 @@ import AdminPendingUsersPage from './pages/AdminPendingUsersPage'
 import DashboardPage from './pages/DashboardPage'
 import HomePage from './pages/HomePage'
 import LoginPage from './pages/LoginPage'
+import ReadingsPage from './pages/ReadingsPage'
 import RegisterPage from './pages/RegisterPage'
 
 // Üst menü: giriş yapılmışsa role göre bağlantılar, değilse Giriş / Kayıt.
@@ -22,6 +23,7 @@ function TopBar() {
         {user ? (
           <>
             <Link to="/panel">Panelim</Link>
+            {user.role !== 'YONETICI' && <Link to="/olcumler">Ölçümler</Link>}
             {user.role === 'YONETICI' && <Link to="/yonetici/onay-bekleyenler">Onay bekleyenler</Link>}
             <span className="topbar-user">
               {user.full_name} · {ROLE_LABELS[user.role]}
@@ -65,6 +67,14 @@ export default function App() {
               element={
                 <ProtectedRoute>
                   <DashboardPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/olcumler"
+              element={
+                <ProtectedRoute roles={['HASTA', 'DOKTOR', 'BAKICI']}>
+                  <ReadingsPage />
                 </ProtectedRoute>
               }
             />
