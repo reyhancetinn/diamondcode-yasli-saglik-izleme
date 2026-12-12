@@ -1,12 +1,20 @@
 -- =====================================================================
---  DiamondCode - Örnek (seed) veri  |  MySQL 8  |  DC-02
+--  DiamondCode - Örnek (seed) veri  |  MySQL 8  |  DC-02 + DC-11
 --  Amaç: çekirdek döngüyü (ölçüm -> kural -> uyarı -> inceleme) ve
 --  rol/yetki yapısını DEMO'da gösterebilmek.
 --
 --  UYARI: Buradaki eşik/kural değerleri KLİNİK DEĞİLDİR, yalnızca test
 --  amaçlıdır (SRS ilkesi: eşikler doktor onaylı kuraldan gelir).
 --  password_hash alanları "Demo1234!" için üretilmiş GERÇEK bcrypt hash'idir
---  (dört hesap da aynı). Üretimde kendi kayıt akışınızla değiştirebilirsiniz.
+--  (tüm hesaplar aynı). Üretimde kendi kayıt akışınızla değiştirebilirsiniz.
+--
+--  DC-11 güncellemesi:
+--   - Hiçbir hastaya atanmamış ikinci doktor (doktor2@demo.local) eklendi.
+--   - Onay bekleyen örnek bir hesap (is_active = 0) eklendi.
+--   - Test kurallarının İKİSİ de DRAFT: kan şekeri >= 250 -> WARNING ve
+--     kan şekeri art arda 3 artış -> INFO. Demoda doktor bunları
+--     DRAFT -> CLINICALLY_VALIDATED -> ACTIVE akışıyla onaylayıp aktifleştirir
+--     (FR-27, BR-13). Seed'de AKTİF kural yoktur; "uyarı oluşma" anı canlı gösterilir.
 -- =====================================================================
 SET NAMES utf8mb4;
 USE diamondcode;
@@ -19,21 +27,33 @@ INSERT INTO Roles (role_id, role_name, description) VALUES
   (3,'BAKICI',  'Hastanın yetkilendirdiği yakın/bakıcı'),
   (4,'YONETICI','Hesap/rol/atama/yapılandırma yöneticisi');
 
--- Demo1234! için bcrypt hash (dört hesap da aynı):
+-- Kullanıcılar --------------------------------------------------------
+-- Demo1234! için bcrypt hash (tüm hesaplar aynı).
+-- user 1-4: aktif demo hesapları. user 5: ikinci (atanmamış) doktor.
+-- user 6: onay bekleyen örnek hesap (is_active = 0, FR-01).
 INSERT INTO Users (user_id, role_id, email, password_hash, full_name, is_active, mfa_enabled) VALUES
-  (1,4,'admin@demo.local',  '$2b$12$TaSk4nIITzzhAIJr5v.CNusud0h4TFALye8DcwpVKExwk38U2hB92','Sistem Yöneticisi',1,0),
-  (2,2,'doktor@demo.local', '$2b$12$TaSk4nIITzzhAIJr5v.CNusud0h4TFALye8DcwpVKExwk38U2hB92','Dr. Demo Hekim',   1,0),
-  (3,1,'hasta@demo.local',  '$2b$12$TaSk4nIITzzhAIJr5v.CNusud0h4TFALye8DcwpVKExwk38U2hB92','Demo Hasta',       1,0),
-  (4,3,'bakici@demo.local', '$2b$12$TaSk4nIITzzhAIJr5v.CNusud0h4TFALye8DcwpVKExwk38U2hB92','Demo Bakıcı',      1,0);
+  (1,4,'admin@demo.local',   '$2b$12$TaSk4nIITzzhAIJr5v.CNusud0h4TFALye8DcwpVKExwk38U2hB92','Sistem Yöneticisi',  1,0),
+  (2,2,'doktor@demo.local',  '$2b$12$TaSk4nIITzzhAIJr5v.CNusud0h4TFALye8DcwpVKExwk38U2hB92','Dr. Demo Hekim',     1,0),
+  (3,1,'hasta@demo.local',   '$2b$12$TaSk4nIITzzhAIJr5v.CNusud0h4TFALye8DcwpVKExwk38U2hB92','Demo Hasta',         1,0),
+  (4,3,'bakici@demo.local',  '$2b$12$TaSk4nIITzzhAIJr5v.CNusud0h4TFALye8DcwpVKExwk38U2hB92','Demo Bakıcı',        1,0),
+  (5,2,'doktor2@demo.local', '$2b$12$TaSk4nIITzzhAIJr5v.CNusud0h4TFALye8DcwpVKExwk38U2hB92','Dr. İkinci Hekim',   1,0),
+  (6,1,'bekleyen@demo.local','$2b$12$TaSk4nIITzzhAIJr5v.CNusud0h4TFALye8DcwpVKExwk38U2hB92','Onay Bekleyen Hasta',0,0);
 
 -- Profil tabloları ----------------------------------------------------
+-- patient 1: aktif demo hastası. patient 2: onay bekleyen hastanın profili
+-- (kayıt akışı profili onaydan ÖNCE oluşturur; yönetici hesabı sonra aktifleştirir).
 INSERT INTO Patients (patient_id, user_id, birth_date, gender, height_cm, kvkk_consent_at, ai_external_consent) VALUES
-  (1, 3, '1948-03-02', 'K', 162.0, '2026-12-01 09:00:00', 0);
+  (1, 3, '1948-03-02', 'K', 162.0, '2026-12-01 09:00:00', 0),
+  (2, 6, '1951-11-20', 'E', 170.0, '2026-12-10 14:00:00', 0);
 
+-- doctor 1: patient 1'e atanmış. doctor 2 (user 5): HİÇBİR hastaya atanmamış
+-- (DC-11: atanmamış doktorun hasta verisine erişememe senaryosu için).
 INSERT INTO Doctors (doctor_id, user_id, license_no, specialty, institution) VALUES
-  (1, 2, 'DR-0001', 'Dahiliye', 'Demo Hastanesi');
+  (1, 2, 'DR-0001', 'Dahiliye', 'Demo Hastanesi'),
+  (2, 5, 'DR-0002', 'Kardiyoloji', 'Demo Hastanesi');
 
--- Atamalar (Akış 1 ve 3): doktor atandı, bakıcıya kapsamlı izin verildi
+-- Atamalar (Akış 1 ve 3): doktor 1 atandı, bakıcıya kapsamlı izin verildi.
+-- doctor 2 bilinçli olarak atanmadı.
 INSERT INTO PatientAssignments
   (assignment_id, patient_id, assignee_user_id, granted_by_user_id, assignment_type,
    can_view_readings, can_view_ecg, can_view_labs, can_receive_alerts, can_enter_readings, status, start_date) VALUES
@@ -41,26 +61,25 @@ INSERT INTO PatientAssignments
   (2, 1, 4, 3, 'CAREGIVER',1,0,0,1,1,'ACTIVE','2026-12-02');    -- hastanın yetkilendirdiği bakıcı
 
 -- Test kuralları (Akış 2) --------------------------------------------
--- KLİNİK DEĞİLDİR - yalnızca demo. AKTİF kural: kan şekeri >= 250 -> WARNING
-INSERT INTO AlertRules
-  (rule_id, patient_id, created_by_user_id, approved_by_user_id, name, reading_type, rule_kind,
-   condition_params, severity, approval_status, source_reference, version, approved_at) VALUES
-  (1, NULL, 2, 2, 'TEST - Kan şekeri yüksek eşik', 'GLUCOSE', 'THRESHOLD',
-   JSON_OBJECT('operator','>=','value',250), 'WARNING', 'ACTIVE',
-   'TEST KURALI - klinik değildir (demo)', 1, '2026-12-02 10:00:00');
-
--- Taslak kural (lifecycle örneği, tetiklemez): tansiyon artış trendi
+-- KLİNİK DEĞİLDİR - yalnızca demo. İKİSİ de DRAFT: demoda doktor onaylayıp
+-- aktifleştirir (DRAFT -> CLINICALLY_VALIDATED -> ACTIVE). Seed'de hiçbir kural
+-- ACTIVE değildir; motor yalnızca ACTIVE kuralda uyarı üretir (BR-13/FR-27).
+-- DRAFT kuralda approved_by/approved_at boştur; onay anında doldurulur.
 INSERT INTO AlertRules
   (rule_id, patient_id, created_by_user_id, name, reading_type, rule_kind,
-   condition_params, severity, approval_status, version) VALUES
-  (2, NULL, 2, 'TEST - Tansiyon artış trendi', 'BP', 'TREND',
-   JSON_OBJECT('n',3,'direction','increasing'), 'INFO', 'DRAFT', 1);
+   condition_params, severity, approval_status, source_reference, version) VALUES
+  (1, NULL, 2, 'TEST - Kan şekeri yüksek eşik', 'GLUCOSE', 'THRESHOLD',
+   JSON_OBJECT('operator','>=','value',250), 'WARNING', 'DRAFT',
+   'TEST KURALI - klinik değildir', 1),
+  (2, NULL, 2, 'TEST - Kan şekeri art arda artış', 'GLUCOSE', 'TREND',
+   JSON_OBJECT('n',3,'direction','increasing'), 'INFO', 'DRAFT',
+   'TEST KURALI - klinik değildir', 1);
 
 -- Ölçümler (patient 1, hasta kendisi girdi) --------------------------
 -- NOT: 260'lık tetikleyici ölçüm ve örnek Alerts kaydı BİLİNÇLİ olarak
--- eklenmedi. Demoda 260 CANLI girilecek, kural motoru uyarıyı o an üretecek.
--- (Seed'de zaten açık uyarı olursa BR-18 gereği motor yeni uyarı açmaz,
---  yalnızca sayacı artırır; o zaman "uyarı oluştu" anı demoda gösterilemez.)
+-- eklenmedi. Demoda önce doktor kuralı aktifleştirir, sonra 260 CANLI girilir;
+-- kural motoru uyarıyı o an üretir. (Seed'de açık uyarı olursa BR-18 gereği
+-- motor yeni uyarı açmaz, yalnızca sayacı artırır; "uyarı oluştu" anı gösterilemez.)
 INSERT INTO HealthReadings
   (reading_id, patient_id, entered_by_user_id, reading_type, value_primary, unit, measured_at, source, context_tag, status) VALUES
   (1, 1, 3, 'GLUCOSE', 110.00, 'mg/dL', '2026-12-04 07:30:00', 'MANUAL', 'aclik', 'ACTIVE'),
