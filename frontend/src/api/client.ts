@@ -111,6 +111,23 @@ export type ReadingCreated = {
   triggered_alerts: AlertBrief[]
 }
 
+// ---------------------------------------------------------------- laboratuvar (DC-10)
+export type LabResult = {
+  lab_id: number
+  patient_id: number
+  test_name: string
+  result_value: number
+  unit: string
+  collected_at: string
+  source: string
+  ref_range_low: number | null
+  ref_range_high: number | null
+  doctor_comment: string | null
+  entered_by_user_id: number
+  entered_by_name: string
+  created_at: string
+}
+
 // ---------------------------------------------------------------- tipler
 export type HealthResponse = {
   status: string

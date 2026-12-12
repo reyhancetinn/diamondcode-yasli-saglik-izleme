@@ -1,0 +1,156 @@
+"""Laboratuvar sonuçları (DC-10, FR-38, FR-39).
+
+Uç noktalar:
+    POST /api/patients/{patient_id}/labs  -> sonuç ekle (yalnızca atanmış doktor)
+    GET  /api/patients/{patient_id}/labs  -> sonuçları listele
+
+Kurallar:
+- Ekleme: YALNIZCA bu hastaya ATANMIŞ doktor. Hasta, bakıcı ve yönetici giremez.
+- Görüntüleme: hasta kendi, atanmış doktor, laboratuvar görme izinli bakıcı.
+  Atanmamış doktor ve izinsiz bakıcı -> 403.
+- Referans aralığı verildiyse alt sınır üst sınırı aşamaz (şema CHECK ile de korunur).
+- Tüm zamanlar UTC saklanır (BR-05); collected_at bir tarihtir.
+"""
+from __future__ import annotations
+
+from datetime import date
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from pydantic import BaseModel, Field
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from app.api.deps import CurrentUser, get_current_user
+from app.db.session import get_db
+from app.services.audit import log_action
+from app.services.patient_access import PatientAccess, get_access
+
+router = APIRouter(tags=["labs"])
+
+
+# ----------------------------------------------------------------- şemalar
+class LabCreate(BaseModel):
+    test_name: str = Field(min_length=1, max_length=60)
+    result_value: float
+    unit: str = Field(min_length=1, max_length=20)
+    collected_at: date
+    source: str = Field(min_length=1, max_length=120)
+    ref_range_low: float | None = None
+    ref_range_high: float | None = None
+    doctor_comment: str | None = None
+
+
+class LabOut(BaseModel):
+    lab_id: int
+    patient_id: int
+    test_name: str
+    result_value: float
+    unit: str
+    collected_at: date
+    source: str
+    ref_range_low: float | None
+    ref_range_high: float | None
+    doctor_comment: str | None
+    entered_by_user_id: int
+    entered_by_name: str
+    created_at: str
+
+
+# ----------------------------------------------------------------- yardımcılar
+def _require(access: PatientAccess | None) -> PatientAccess:
+    if access is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Hasta bulunamadı.")
+    return access
+
+
+def _deny(db: Session, request: Request, user: CurrentUser, patient_id: int, what: str) -> HTTPException:
+    log_action(
+        db, "ACCESS_DENIED", "DENIED", user_id=user.user_id, patient_id=patient_id,
+        ip_address=request.client.host if request.client else None,
+        details=f"{request.method} {request.url.path} ({what}; rol: {user.role})",
+    )
+    db.commit()
+    return HTTPException(status.HTTP_403_FORBIDDEN, "Bu hasta için yetkiniz yok.")
+
+
+_SELECT = """
+    SELECT l.lab_id, l.patient_id, l.test_name, l.result_value, l.unit, l.collected_at, l.source,
+           l.ref_range_low, l.ref_range_high, l.doctor_comment,
+           l.entered_by_user_id, u.full_name AS entered_by_name, l.created_at
+    FROM LaboratoryResults l
+    JOIN Users u ON u.user_id = l.entered_by_user_id
+"""
+
+
+def _row_to_out(r) -> LabOut:
+    d = dict(r)
+    d["created_at"] = d["created_at"].isoformat(sep=" ")
+    return LabOut(**d)
+
+
+# ----------------------------------------------------------------- uç noktalar
+@router.post("/patients/{patient_id}/labs", response_model=LabOut, status_code=status.HTTP_201_CREATED)
+def create_lab(
+    patient_id: int,
+    body: LabCreate,
+    request: Request,
+    user: CurrentUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    access = _require(get_access(db, patient_id, user.user_id))
+    if not access.is_doctor:  # yalnızca ATANMIŞ doktor girebilir (hasta/bakıcı/yönetici giremez)
+        raise _deny(db, request, user, patient_id, "laboratuvar sonucu ekleme")
+
+    if body.collected_at > date.today():
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Numune tarihi gelecekte olamaz.")
+    if (body.ref_range_low is not None and body.ref_range_high is not None
+            and body.ref_range_low > body.ref_range_high):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                            "Referans aralığında alt sınır üst sınırdan büyük olamaz.")
+
+    result = db.execute(
+        text(
+            """
+            INSERT INTO LaboratoryResults
+                (patient_id, entered_by_user_id, test_name, result_value, unit, collected_at,
+                 source, ref_range_low, ref_range_high, doctor_comment)
+            VALUES
+                (:pid, :uid, :tname, :val, :unit, :cat, :src, :lo, :hi, :cmt)
+            """
+        ),
+        {
+            "pid": patient_id, "uid": user.user_id, "tname": body.test_name.strip(),
+            "val": body.result_value, "unit": body.unit.strip(), "cat": body.collected_at,
+            "src": body.source.strip(), "lo": body.ref_range_low, "hi": body.ref_range_high,
+            "cmt": (body.doctor_comment.strip() if body.doctor_comment and body.doctor_comment.strip() else None),
+        },
+    )
+    lab_id = int(result.lastrowid)
+    log_action(
+        db, "LAB_CREATE", "SUCCESS", user_id=user.user_id, patient_id=patient_id,
+        entity_type="LaboratoryResults", entity_id=lab_id,
+        ip_address=request.client.host if request.client else None,
+        details=f"test: {body.test_name.strip()[:60]}",  # BR-31: sonuç değeri yazılmaz
+    )
+    db.commit()
+
+    row = db.execute(text(_SELECT + " WHERE l.lab_id = :id"), {"id": lab_id}).mappings().first()
+    return _row_to_out(row)
+
+
+@router.get("/patients/{patient_id}/labs", response_model=list[LabOut])
+def list_labs(
+    patient_id: int,
+    request: Request,
+    user: CurrentUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    access = _require(get_access(db, patient_id, user.user_id))
+    if not access.can_view_labs:
+        raise _deny(db, request, user, patient_id, "laboratuvar görüntüleme")
+
+    rows = db.execute(
+        text(_SELECT + " WHERE l.patient_id = :pid ORDER BY l.collected_at DESC, l.lab_id DESC"),
+        {"pid": patient_id},
+    ).mappings().all()
+    return [_row_to_out(r) for r in rows]

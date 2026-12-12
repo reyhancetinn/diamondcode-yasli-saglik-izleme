@@ -5,6 +5,7 @@ import ProtectedRoute from './auth/ProtectedRoute'
 import AdminPendingUsersPage from './pages/AdminPendingUsersPage'
 import DashboardPage from './pages/DashboardPage'
 import HomePage from './pages/HomePage'
+import LabsPage from './pages/LabsPage'
 import LoginPage from './pages/LoginPage'
 import ReadingsPage from './pages/ReadingsPage'
 import RegisterPage from './pages/RegisterPage'
@@ -24,6 +25,7 @@ function TopBar() {
           <>
             <Link to="/panel">Panelim</Link>
             {user.role !== 'YONETICI' && <Link to="/olcumler">Ölçümler</Link>}
+            {user.role !== 'YONETICI' && <Link to="/laboratuvar">Laboratuvar</Link>}
             {user.role === 'YONETICI' && <Link to="/yonetici/onay-bekleyenler">Onay bekleyenler</Link>}
             <span className="topbar-user">
               {user.full_name} · {ROLE_LABELS[user.role]}
@@ -75,6 +77,14 @@ export default function App() {
               element={
                 <ProtectedRoute roles={['HASTA', 'DOKTOR', 'BAKICI']}>
                   <ReadingsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/laboratuvar"
+              element={
+                <ProtectedRoute roles={['HASTA', 'DOKTOR', 'BAKICI']}>
+                  <LabsPage />
                 </ProtectedRoute>
               }
             />
