@@ -187,3 +187,67 @@ export type RegisterResponse = {
   user_id: number
   message: string
 }
+// ---------------------------------------------------------------- bakıcı izinleri (E1–E3)
+export type CaregiverPermissionKey =
+  | 'can_view_readings'
+  | 'can_view_ecg'
+  | 'can_view_labs'
+  | 'can_receive_alerts'
+  | 'can_enter_readings'
+
+export type CaregiverPermissions = Record<CaregiverPermissionKey, boolean>
+
+export type CaregiverFound = {
+  user_id: number
+  full_name: string
+  email: string
+}
+
+export type CaregiverAssignment = CaregiverPermissions & {
+  assignment_id: number
+  caregiver_user_id: number
+  caregiver_name: string
+  caregiver_email: string
+  status: 'ACTIVE' | 'ENDED'
+  start_date: string
+  end_date: string | null
+}
+
+export type CaregiverPatient = CaregiverPermissions & {
+  assignment_id: number
+  patient_id: number
+  patient_name: string
+  start_date: string
+}
+
+// ---------------------------------------------------------------- yönetici paneli (B3)
+export type FailedLogin = {
+  occurred_at: string
+  email: string | null
+  outcome: 'FAILURE' | 'DENIED'
+  reason: string | null
+  ip_address: string | null
+}
+
+export type AdminDashboardData = {
+  users_by_role: Record<Role, number>
+  total_active_users: number
+  pending_accounts: number
+  failed_logins_24h: number
+  recent_failed_logins: FailedLogin[]
+  backup: { status: string; last_backup_at: string | null; note: string }
+}
+
+// ---------------------------------------------------------------- uyarılar (hasta paneli · G1)
+// GET /api/alerts (Elif, D3). Hasta panelinin ihtiyaç duyduğu alanlar; ek alanlar yok sayılır.
+export type AlertSeverity = 'INFO' | 'WARNING' | 'URGENT'
+export type AlertStatus = 'NEW' | 'NOTIFIED' | 'ACKNOWLEDGED' | 'UNDER_REVIEW' | 'RESOLVED'
+
+export type AlertItem = {
+  alert_id: number
+  severity: AlertSeverity
+  status: AlertStatus
+  message: string
+  generated_at?: string
+  occurrence_count?: number
+}
