@@ -6,7 +6,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import admin_users, auth, health, labs, patients, readings, rules
+from app.api import admin_users, alerts, assignments, auth, health, labs, patients, readings, rules
 from app.core.config import settings
 
 app = FastAPI(
@@ -31,3 +31,5 @@ app.include_router(patients.router, prefix="/api")
 app.include_router(readings.router, prefix="/api")
 app.include_router(labs.router, prefix="/api")
 app.include_router(rules.router, prefix="/api")
+app.include_router(alerts.router, prefix="/api")
+app.include_router(assignments.router, prefix="/api")
