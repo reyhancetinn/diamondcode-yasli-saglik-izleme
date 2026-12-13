@@ -3,6 +3,7 @@ import { AuthProvider, useAuth } from './auth/AuthContext'
 import { ROLE_LABELS } from './auth/roles'
 import ProtectedRoute from './auth/ProtectedRoute'
 import AdminPendingUsersPage from './pages/AdminPendingUsersPage'
+import CaregiversPage from './pages/CaregiversPage'
 import DashboardPage from './pages/DashboardPage'
 import HomePage from './pages/HomePage'
 import LabsPage from './pages/LabsPage'
@@ -26,6 +27,7 @@ function TopBar() {
             <Link to="/panel">Panelim</Link>
             {user.role !== 'YONETICI' && <Link to="/olcumler">Ölçümler</Link>}
             {user.role !== 'YONETICI' && <Link to="/laboratuvar">Laboratuvar</Link>}
+            {user.role === 'HASTA' && <Link to="/bakicilarim">Bakıcılarım</Link>}
             {user.role === 'YONETICI' && <Link to="/yonetici/onay-bekleyenler">Onay bekleyenler</Link>}
             <span className="topbar-user">
               {user.full_name} · {ROLE_LABELS[user.role]}
@@ -85,6 +87,14 @@ export default function App() {
               element={
                 <ProtectedRoute roles={['HASTA', 'DOKTOR', 'BAKICI']}>
                   <LabsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/bakicilarim"
+              element={
+                <ProtectedRoute roles={['HASTA']}>
+                  <CaregiversPage />
                 </ProtectedRoute>
               }
             />

@@ -109,3 +109,58 @@ input[type='radio'], input[type='checkbox'] { width: 24px; height: 24px; }
 .link-list { list-style: none; padding: 0; }
 .link-list li { margin: 0.5rem 0; }
 .link-list a { font-weight: 700; color: #0b3d5c; font-size: 1.05rem; }
+
+/* ---------------- Kartlar, izinler, arama (E1–E3) ---------------- */
+.card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 1rem; margin-top: 1rem; }
+.card { border: 2px solid #d0d9e0; border-radius: 10px; padding: 1rem 1.25rem; background: #fff; }
+.card h3 { margin: 0 0 0.25rem; }
+.card p { margin: 0.25rem 0; }
+.card-found { border-color: #0b3d5c; background: #f2f6f9; margin-top: 1rem; }
+.card-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; }
+.card-actions .btn { margin-top: 0; }
+
+.search-form { max-width: 560px; }
+.search-form label { display: block; font-weight: 600; margin-bottom: 0.3rem; }
+.search-row { display: flex; gap: 0.5rem; }
+.search-row input { flex: 1; min-width: 0; }
+.search-btn { margin-top: 0; }
+
+.perm-list { margin-top: 0.75rem; }
+.perm-item { display: flex; align-items: center; gap: 0.6rem; min-height: 48px; font-weight: 400; cursor: pointer; }
+
+.perm-status { list-style: none; padding: 0; margin: 0.75rem 0 0; }
+.perm-status li { display: flex; justify-content: space-between; gap: 1rem; padding: 0.4rem 0.6rem; border-radius: 6px; margin-bottom: 0.3rem; }
+.perm-on { background: #d8f3dc; color: #0b5d1e; }
+.perm-off { background: #eef1f4; color: #3a4650; }
+
+/* ---------------- Yönetici paneli (B3) ---------------- */
+.stat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 1rem; margin: 1rem 0 1.5rem; }
+.stat-card { display: flex; flex-direction: column; gap: 0.25rem; border: 2px solid #0b3d5c; border-radius: 10px; padding: 1rem; background: #fff; }
+.stat-card.stat-warn { border-color: #b45f06; background: #fff6e5; }
+.stat-card.stat-bad { border-color: #8a1c14; background: #fdf0ef; }
+.stat-label { font-weight: 600; color: #333; }
+.stat-value { font-size: 2.2rem; line-height: 1.1; color: #0b3d5c; }
+.stat-value.stat-text { font-size: 1.2rem; }
+.stat-list { list-style: none; padding: 0; margin: 0.25rem 0 0; font-size: 0.95rem; }
+.badge-warn { background: #fff0cc; color: #6b4300; }
+
+/* ---------------- Hasta paneli (G1) ---------------- */
+.dash-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.btn-big { font-size: 1.15rem; min-height: 56px; padding: 0.6rem 1.5rem; margin-top: 0; }
+.stat-button { text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.stat-button:hover { background: #f2f6f9; }
+.stat-button.stat-selected { border-color: #f2a900; box-shadow: 0 0 0 3px #f2a900; }
+.stat-value small { font-size: 1rem; font-weight: 600; color: #333; }
+
+.chart-scroll { overflow-x: auto; border: 2px solid #d0d9e0; border-radius: 10px; padding: 0.5rem; background: #fff; }
+.chart { display: block; width: 100%; min-width: 560px; height: auto; }
+.chart-legend { margin: 0.25rem 0 0; font-size: 0.95rem; }
+.legend-dot { display: inline-block; width: 14px; height: 14px; border-radius: 50%; margin: 0 0.3rem 0 0.8rem; vertical-align: middle; }
+
+.alert-list { list-style: none; padding: 0; margin: 0.5rem 0; display: grid; gap: 0.6rem; }
+.alert-item { border-left: 8px solid #0b3d5c; background: #f2f6f9; border-radius: 8px; padding: 0.6rem 1rem; }
+.alert-item p { margin: 0.25rem 0; }
+.alert-item.sev-warning { border-color: #b45f06; background: #fff6e5; }
+.alert-item.sev-urgent { border-color: #8a1c14; background: #fdf0ef; }
+.alert-top { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
+.badge-status { background: #e3e9ee; color: #17222b; }
