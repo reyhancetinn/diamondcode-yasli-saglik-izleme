@@ -1,0 +1,257 @@
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import {
+  ApiError, apiGet, apiPatch, apiPost,
+  type CaregiverAssignment, type CaregiverFound, type CaregiverPermissions,
+} from '../api/client'
+import { NO_PERMISSIONS, PERMISSION_LABELS, PERMISSION_ORDER } from '../auth/caregiverPermissions'
+
+// E3: Hastanın "Bakıcılarım" sayfası (FR-11, BR-24).
+// Bakıcı e-postayla aranır, 5 izinden istenenler verilir (hepsi başta kapalı),
+// sonradan değiştirilir veya tamamen geri alınır. Doktor atamasına burada dokunulmaz.
+
+function PermissionBoxes({
+  value,
+  onChange,
+  disabled,
+}: {
+  value: CaregiverPermissions
+  onChange: (next: CaregiverPermissions) => void
+  disabled?: boolean
+}) {
+  return (
+    <fieldset className="perm-list" disabled={disabled}>
+      <legend>Verilecek izinler</legend>
+      {PERMISSION_ORDER.map((key) => (
+        <label key={key} className="perm-item">
+          <input
+            type="checkbox"
+            checked={value[key]}
+            onChange={(e) => onChange({ ...value, [key]: e.target.checked })}
+          />
+          {PERMISSION_LABELS[key]}
+        </label>
+      ))}
+    </fieldset>
+  )
+}
+
+function CaregiverCard({
+  item,
+  busy,
+  onSave,
+  onRevoke,
+}: {
+  item: CaregiverAssignment
+  busy: boolean
+  onSave: (item: CaregiverAssignment, perms: CaregiverPermissions) => void
+  onRevoke: (item: CaregiverAssignment) => void
+}) {
+  const saved: CaregiverPermissions = {
+    can_view_readings: item.can_view_readings,
+    can_view_ecg: item.can_view_ecg,
+    can_view_labs: item.can_view_labs,
+    can_receive_alerts: item.can_receive_alerts,
+    can_enter_readings: item.can_enter_readings,
+  }
+  const [draft, setDraft] = useState<CaregiverPermissions>(saved)
+  const changed = PERMISSION_ORDER.some((k) => draft[k] !== saved[k])
+
+  return (
+    <article className="card">
+      <h3>{item.caregiver_name}</h3>
+      <p className="muted">{item.caregiver_email}</p>
+      <PermissionBoxes value={draft} onChange={setDraft} disabled={busy} />
+      <div className="card-actions">
+        <button type="button" className="btn btn-primary btn-small" disabled={!changed || busy} onClick={() => onSave(item, draft)}>
+          Değişiklikleri kaydet
+        </button>
+        <button type="button" className="btn btn-danger btn-small" disabled={busy} onClick={() => onRevoke(item)}>
+          İzni geri al
+        </button>
+      </div>
+    </article>
+  )
+}
+
+export default function CaregiversPage() {
+  const [items, setItems] = useState<CaregiverAssignment[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  const [email, setEmail] = useState('')
+  const [found, setFound] = useState<CaregiverFound | null>(null)
+  const [searchError, setSearchError] = useState<string | null>(null)
+  const [newPerms, setNewPerms] = useState<CaregiverPermissions>(NO_PERMISSIONS)
+
+  const load = useCallback(() => {
+    apiGet<CaregiverAssignment[]>('/patients/me/caregivers')
+      .then(setItems)
+      .catch((err) => setError(err instanceof ApiError ? err.message : 'Bakıcı listesi yüklenemedi.'))
+  }, [])
+
+  useEffect(load, [load])
+
+  async function search(e: FormEvent) {
+    e.preventDefault()
+    setFound(null)
+    setSearchError(null)
+    setNotice(null)
+    setError(null)
+    setNewPerms(NO_PERMISSIONS)
+    setBusy(true)
+    try {
+      setFound(await apiGet<CaregiverFound>(`/caregivers/search?email=${encodeURIComponent(email.trim())}`))
+    } catch (err) {
+      setSearchError(err instanceof ApiError ? err.message : 'Arama yapılamadı.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function grant() {
+    if (!found) return
+    setBusy(true)
+    setError(null)
+    setNotice(null)
+    try {
+      await apiPost<CaregiverAssignment>('/patients/me/caregivers', { caregiver_user_id: found.user_id, ...newPerms })
+      setNotice(`${found.full_name} için izinler verildi.`)
+      setFound(null)
+      setEmail('')
+      load()
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'İzin verilemedi.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function save(item: CaregiverAssignment, perms: CaregiverPermissions) {
+    setBusy(true)
+    setError(null)
+    setNotice(null)
+    try {
+      await apiPatch<CaregiverAssignment>(`/caregiverassignments/${item.assignment_id}`, perms)
+      setNotice(`${item.caregiver_name} için izinler güncellendi.`)
+      load()
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'İzinler kaydedilemedi.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function revoke(item: CaregiverAssignment) {
+    if (!window.confirm(`${item.caregiver_name} için tüm izinler geri alınsın mı?`)) return
+    setBusy(true)
+    setError(null)
+    setNotice(null)
+    try {
+      await apiPost<CaregiverAssignment>(`/caregiverassignments/${item.assignment_id}/revoke`)
+      setNotice(`${item.caregiver_name} için izinler geri alındı.`)
+      load()
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'İzin geri alınamadı.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const active = items?.filter((i) => i.status === 'ACTIVE') ?? []
+  const ended = items?.filter((i) => i.status === 'ENDED') ?? []
+
+  return (
+    <section>
+      <h1>Bakıcılarım</h1>
+      <p className="muted">
+        Yakınınızın veya bakıcınızın hangi bilgilerinizi görebileceğine siz karar verirsiniz. Tüm izinler başlangıçta
+        kapalıdır ve istediğiniz zaman değiştirebilir ya da geri alabilirsiniz.
+      </p>
+
+      {notice && <p className="alert alert-ok" role="status">{notice}</p>}
+      {error && <p className="alert alert-error" role="alert">{error}</p>}
+
+      <h2>Yeni bakıcı ekle</h2>
+      <form className="search-form" onSubmit={search}>
+        <label htmlFor="caregiver-email">Bakıcının kayıtlı e-posta adresi</label>
+        <div className="search-row">
+          <input
+            id="caregiver-email"
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="ornek@eposta.com"
+            required
+          />
+          <button type="submit" className="btn btn-primary search-btn" disabled={busy || email.trim().length < 3}>
+            Ara
+          </button>
+        </div>
+        <p className="hint">Bakıcının sisteme kayıt olmuş ve yönetici tarafından onaylanmış olması gerekir.</p>
+      </form>
+      {searchError && <p className="alert alert-error" role="alert">{searchError}</p>}
+
+      {found && (
+        <article className="card card-found">
+          <h3>{found.full_name}</h3>
+          <p className="muted">{found.email}</p>
+          <PermissionBoxes value={newPerms} onChange={setNewPerms} disabled={busy} />
+          <div className="card-actions">
+            <button type="button" className="btn btn-primary" disabled={busy} onClick={grant}>
+              İzin ver
+            </button>
+            <button type="button" className="btn btn-light" disabled={busy} onClick={() => setFound(null)}>
+              Vazgeç
+            </button>
+          </div>
+        </article>
+      )}
+
+      <h2>İzin verdiğim kişiler</h2>
+      {items === null && !error && <p>Yükleniyor…</p>}
+      {items && active.length === 0 && <p className="alert alert-ok">Şu anda izin verdiğiniz bir bakıcı yok.</p>}
+      <div className="card-grid">
+        {active.map((item) => (
+          <CaregiverCard
+            key={`${item.assignment_id}-${PERMISSION_ORDER.map((k) => +item[k]).join('')}`}
+            item={item}
+            busy={busy}
+            onSave={save}
+            onRevoke={revoke}
+          />
+        ))}
+      </div>
+
+      {ended.length > 0 && (
+        <>
+          <h2>Geri alınan izinler</h2>
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Bakıcı</th>
+                  <th>Başlangıç</th>
+                  <th>Geri alındı</th>
+                </tr>
+              </thead>
+              <tbody>
+                {ended.map((i) => (
+                  <tr key={i.assignment_id}>
+                    <td>
+                      {i.caregiver_name}
+                      <br />
+                      <span className="muted">{i.caregiver_email}</span>
+                    </td>
+                    <td>{new Date(i.start_date).toLocaleDateString('tr-TR')}</td>
+                    <td>{i.end_date ? new Date(i.end_date).toLocaleDateString('tr-TR') : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </section>
+  )
+}
