@@ -67,6 +67,67 @@ export const apiGet = <T>(path: string) => request<T>('GET', path)
 export const apiPost = <T>(path: string, body?: unknown) => request<T>('POST', path, body)
 export const apiPatch = <T>(path: string, body?: unknown) => request<T>('PATCH', path, body)
 
+// ---------------------------------------------------------------- hasta/ölçüm tipleri (DC-09)
+export type AccessiblePatient = {
+  patient_id: number
+  full_name: string
+  birth_date: string
+}
+
+export type ReadingType = 'GLUCOSE' | 'BP' | 'HEART_RATE' | 'SPO2' | 'TEMPERATURE' | 'WEIGHT'
+
+export type AlertBrief = {
+  alert_id: number
+  severity: 'INFO' | 'WARNING' | 'URGENT'
+  status: string
+  message: string
+}
+
+export type Reading = {
+  reading_id: number
+  patient_id: number
+  reading_type: ReadingType
+  value_primary: number
+  value_secondary: number | null
+  unit: string
+  measured_at: string
+  source: string
+  context_tag: string | null
+  status: 'ACTIVE' | 'VOIDED'
+  void_reason: string | null
+  entered_by_user_id: number
+  entered_by_name: string
+}
+
+export type ReadingCreated = {
+  reading_id: number
+  patient_id: number
+  reading_type: ReadingType
+  value_primary: number
+  value_secondary: number | null
+  unit: string
+  measured_at: string
+  status: string
+  triggered_alerts: AlertBrief[]
+}
+
+// ---------------------------------------------------------------- laboratuvar (DC-10)
+export type LabResult = {
+  lab_id: number
+  patient_id: number
+  test_name: string
+  result_value: number
+  unit: string
+  collected_at: string
+  source: string
+  ref_range_low: number | null
+  ref_range_high: number | null
+  doctor_comment: string | null
+  entered_by_user_id: number
+  entered_by_name: string
+  created_at: string
+}
+
 // ---------------------------------------------------------------- tipler
 export type HealthResponse = {
   status: string
