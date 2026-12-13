@@ -121,3 +121,39 @@ def require_role(*allowed_roles: str):
         return user
 
     return dependency
+
+# ---------------------------------------------------------------- bakıcı izinleri (DC-E2)
+# PatientAssignments tablosundaki bakıcı izin sütunları. Sütun adı SQL'e yazıldığı için
+# yalnızca bu listedeki adlar kabul edilir.
+CAREGIVER_PERMISSIONS = (
+    "can_view_readings",
+    "can_view_ecg",
+    "can_view_labs",
+    "can_receive_alerts",
+    "can_enter_readings",
+)
+
+
+def check_caregiver_permission(db: Session, caregiver_user_id: int, patient_id: int, permission: str) -> bool:
+    """Bakıcının bu hastada verilen izne (ACTIVE atama) sahip olup olmadığını döner.
+
+    Kullanım (örnek: uyarı alma izni):
+        if not check_caregiver_permission(db, user.user_id, patient_id, "can_receive_alerts"):
+            raise HTTPException(403, "Bu hasta için yetkiniz yok.")
+    İzin adı CAREGIVER_PERMISSIONS dışındaysa ValueError fırlatır (programlama hatası).
+    """
+    if permission not in CAREGIVER_PERMISSIONS:
+        raise ValueError(f"Bilinmeyen bakıcı izni: {permission}")
+    row = db.execute(
+        text(
+            f"""
+            SELECT 1 FROM PatientAssignments
+            WHERE patient_id = :pid AND assignee_user_id = :uid
+              AND assignment_type = 'CAREGIVER' AND status = 'ACTIVE'
+              AND {permission} = 1
+            LIMIT 1
+            """
+        ),
+        {"pid": patient_id, "uid": caregiver_user_id},
+    ).first()
+    return row is not None
