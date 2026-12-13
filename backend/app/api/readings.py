@@ -183,6 +183,10 @@ def create_reading(
 
     primary, secondary, store_unit = _normalize(body)
     measured_at = _to_utc_naive(body.measured_at)
+    # Ölçüm zamanı gelecekte olamaz (laboratuvardaki collected_at kontrolüyle tutarlı).
+    # Saat farkları için küçük bir tolerans bırakılır.
+    if measured_at > datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(minutes=5):
+        raise _invalid("Ölçüm zamanı gelecekte olamaz.")
 
     try:
         result = db.execute(
