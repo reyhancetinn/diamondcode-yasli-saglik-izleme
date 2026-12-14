@@ -54,7 +54,7 @@ body { margin: 0; }
 .form-card label { font-weight: 600; margin-top: 1rem; margin-bottom: 0.3rem; }
 
 input[type='text'], input[type='email'], input[type='password'], input[type='tel'],
-input[type='date'], input[type='number'], input:not([type]), select {
+input[type='date'], input[type='datetime-local'], input[type='number'], input:not([type]), select {
   font-size: 1rem;
   min-height: 48px;
   padding: 0.5rem 0.75rem;
@@ -203,3 +203,8 @@ form.form-card .btn[type='submit'] { align-self: flex-start; }
 .topbar a { white-space: nowrap; padding: 0.5rem 0.6rem; }
 .topbar-user { margin: 0 0.5rem; }
 .card .badge + .badge { margin-left: 0.4rem; }
+
+/* Ölçüm ve laboratuvar formları: <label> içine alınmış alanlar etiketin altına gelsin, yan yana olanlar eşit dağılsın */
+form.form-card label:not(.radio):not(.checkbox) { display: flex; flex-direction: column; gap: 0.3rem; }
+form.form-card label:not(.radio):not(.checkbox) > :is(input, select, textarea) { font-weight: 400; width: 100%; box-sizing: border-box; }
+form.form-card .radio-group > label:not(.radio):not(.checkbox) { flex: 1 1 10rem; }
