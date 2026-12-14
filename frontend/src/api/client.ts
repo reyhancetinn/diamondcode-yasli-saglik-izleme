@@ -251,3 +251,104 @@ export type AlertItem = {
   generated_at?: string
   occurrence_count?: number
 }
+
+// ---------------------------------------------------------------- kural yönetimi (D1 · DC-12)
+export type RuleKind = 'THRESHOLD' | 'TREND'
+export type RuleApproval = 'DRAFT' | 'CLINICALLY_VALIDATED' | 'ACTIVE' | 'RETIRED'
+
+export type AlertRule = {
+  rule_id: number
+  patient_id: number | null
+  name: string
+  reading_type: ReadingType
+  rule_kind: RuleKind
+  condition_params: Record<string, unknown>
+  severity: AlertSeverity
+  approval_status: RuleApproval
+  source_reference: string | null
+  version: number
+  created_by_user_id: number
+  created_by_name: string
+  approved_by_user_id: number | null
+  approved_by_name: string | null
+  created_at: string
+  approved_at: string | null
+}
+
+export type RuleCreate = {
+  name: string
+  reading_type: ReadingType
+  rule_kind: RuleKind
+  condition_params: Record<string, unknown>
+  severity: AlertSeverity
+  patient_id?: number | null
+}
+
+// ---------------------------------------------------------------- Uyarı Merkezi (D3/D4 · DC-13)
+export type AlertDetail = AlertItem & {
+  patient_id: number
+  patient_name: string
+  rule_id: number
+  rule_name: string
+  reading_type: ReadingType
+  occurrence_count: number
+  generated_at: string
+  last_occurrence_at: string
+  notified_at: string | null
+  acknowledged_by_name: string | null
+  acknowledged_at: string | null
+  reviewed_by_name: string | null
+  reviewed_at: string | null
+  review_note: string | null
+  can_acknowledge: boolean
+  can_review: boolean
+  can_resolve: boolean
+}
+
+// ---------------------------------------------------------------- doktor ataması (B2 · DC-14)
+export type DoctorAssignment = {
+  assignment_id: number
+  patient_id: number
+  patient_name: string
+  doctor_user_id: number
+  doctor_name: string
+  specialty: string | null
+  status: 'ACTIVE' | 'ENDED'
+  start_date: string
+  end_date: string | null
+  granted_by_name: string
+}
+
+export type AssignmentOptions = {
+  patients: { patient_id: number; full_name: string; email: string }[]
+  doctors: { doctor_user_id: number; full_name: string; specialty: string | null; institution: string | null }[]
+}
+
+// ---------------------------------------------------------------- doktor paneli (G2 · DC-15)
+export type DoctorDashboardData = {
+  totals: {
+    patients: number
+    open_alerts: number
+    urgent_alerts: number
+    awaiting_review: number
+    under_review: number
+    active_rules: number
+  }
+  patients: {
+    patient_id: number
+    full_name: string
+    birth_date: string
+    age: number
+    assigned_since: string
+    open_alerts: number
+    urgent_alerts: number
+    awaiting_review: number
+    last_reading: {
+      reading_type: ReadingType
+      value_primary: number
+      value_secondary: number | null
+      unit: string
+      measured_at: string
+    } | null
+  }[]
+}

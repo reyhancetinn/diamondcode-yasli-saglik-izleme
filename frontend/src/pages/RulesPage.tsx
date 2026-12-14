@@ -1,0 +1,330 @@
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import {
+  ApiError, apiGet, apiPost,
+  type AccessiblePatient, type AlertRule, type AlertSeverity, type ReadingType, type RuleApproval, type RuleKind,
+} from '../api/client'
+import { RULE_STATUS_LABEL, SEVERITY_LABEL, formatTime } from '../api/alertLabels'
+import { READING_LABELS, READING_ORDER } from '../api/readingTypes'
+
+// D4: Kural yönetimi ekranı (FR-27, BR-13). Yalnızca doktor.
+// Yeni kural her zaman TASLAK açılır. Sıra: Taslak -> Klinik onay (kaynak zorunlu) -> Aktif.
+// Yalnızca AKTİF kural uyarı üretir. Aşama kontrolü backend'dedir; ekran yalnızca
+// o anda yapılabilecek işlemin butonunu gösterir.
+
+const OPERATORS = ['>=', '>', '<=', '<'] as const
+const OPERATOR_TEXT: Record<string, string> = { '>=': '≥', '>': '>', '<=': '≤', '<': '<' }
+const FIELD_TEXT: Record<string, string> = { primary: '', systolic: 'büyük tansiyon ', diastolic: 'küçük tansiyon ' }
+const DIRECTION_TEXT: Record<string, string> = { increasing: 'artış', decreasing: 'düşüş' }
+const STATUS_FILTERS: (RuleApproval | 'ALL')[] = ['ALL', 'DRAFT', 'CLINICALLY_VALIDATED', 'ACTIVE', 'RETIRED']
+
+function describe(rule: AlertRule): string {
+  const p = rule.condition_params as Record<string, string | number>
+  const field = FIELD_TEXT[String(p.field ?? 'primary')] ?? ''
+  if (rule.rule_kind === 'THRESHOLD') {
+    return `${READING_LABELS[rule.reading_type]} ${field}${OPERATOR_TEXT[String(p.operator)] ?? p.operator} ${p.value}`
+  }
+  return `${READING_LABELS[rule.reading_type]} ${field}art arda ${p.n} ölçümde ${DIRECTION_TEXT[String(p.direction)] ?? p.direction}`
+}
+
+export default function RulesPage() {
+  const [rules, setRules] = useState<AlertRule[] | null>(null)
+  const [patients, setPatients] = useState<AccessiblePatient[]>([])
+  const [statusFilter, setStatusFilter] = useState<RuleApproval | 'ALL'>('ALL')
+  const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [busyId, setBusyId] = useState<number | null>(null)
+
+  // klinik onay formu
+  const [validatingId, setValidatingId] = useState<number | null>(null)
+  const [source, setSource] = useState('')
+  const [sourceError, setSourceError] = useState<string | null>(null)
+
+  // yeni kural formu
+  const [showForm, setShowForm] = useState(false)
+  const [name, setName] = useState('')
+  const [readingType, setReadingType] = useState<ReadingType>('GLUCOSE')
+  const [kind, setKind] = useState<RuleKind>('THRESHOLD')
+  const [operator, setOperator] = useState<string>('>=')
+  const [value, setValue] = useState('')
+  const [field, setField] = useState('primary')
+  const [n, setN] = useState('3')
+  const [direction, setDirection] = useState('increasing')
+  const [severity, setSeverity] = useState<AlertSeverity>('WARNING')
+  const [patientId, setPatientId] = useState('')
+  const [formErrors, setFormErrors] = useState<Record<string, string>>({})
+  const [saving, setSaving] = useState(false)
+
+  const load = useCallback(() => {
+    setError(null)
+    const q = statusFilter === 'ALL' ? '' : `?approval_status=${statusFilter}`
+    apiGet<AlertRule[]>(`/rules${q}`)
+      .then(setRules)
+      .catch((err) => setError(err instanceof ApiError ? err.message : 'Kurallar yüklenemedi.'))
+  }, [statusFilter])
+
+  useEffect(load, [load])
+  useEffect(() => {
+    apiGet<AccessiblePatient[]>('/patients/accessible').then(setPatients).catch(() => setPatients([]))
+  }, [])
+
+  function patientName(id: number | null) {
+    if (id == null) return 'Tüm hastalar (genel kural)'
+    return patients.find((p) => p.patient_id === id)?.full_name ?? `Hasta #${id}`
+  }
+
+  function replaceRule(updated: AlertRule) {
+    setRules((list) => {
+      const next = (list ?? []).map((r) => (r.rule_id === updated.rule_id ? updated : r))
+      return statusFilter === 'ALL' ? next : next.filter((r) => r.approval_status === statusFilter)
+    })
+  }
+
+  async function change(rule: AlertRule, action: 'validate' | 'activate' | 'retire', body?: unknown) {
+    if (action === 'retire' && !window.confirm(`"${rule.name}" kuralı kullanımdan kaldırılsın mı? Bu kural artık uyarı üretmez.`)) return
+    setBusyId(rule.rule_id)
+    setError(null)
+    setNotice(null)
+    try {
+      const updated = await apiPost<AlertRule>(`/rules/${rule.rule_id}/${action}`, body)
+      replaceRule(updated)
+      setNotice(
+        action === 'validate'
+          ? 'Kural klinik olarak onaylandı. Uyarı üretmesi için “Aktifleştir” butonuna basın.'
+          : action === 'activate'
+            ? 'Kural aktif. Bundan sonraki ölçümler bu kurala göre değerlendirilecek.'
+            : 'Kural kullanımdan kaldırıldı.',
+      )
+      setValidatingId(null)
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'İşlem yapılamadı.')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  function submitValidate(e: FormEvent, rule: AlertRule) {
+    e.preventDefault()
+    if (source.trim().length < 3) {
+      setSourceError('Kaynak bilgisi zorunludur (en az 3 karakter).')
+      return
+    }
+    change(rule, 'validate', { source_reference: source.trim() })
+  }
+
+  async function submitCreate(e: FormEvent) {
+    e.preventDefault()
+    const errs: Record<string, string> = {}
+    if (name.trim().length < 3) errs.name = 'Kural adı en az 3 karakter olmalıdır.'
+    let params: Record<string, unknown>
+    if (kind === 'THRESHOLD') {
+      const v = Number(value.replace(',', '.'))
+      if (value.trim() === '' || !Number.isFinite(v)) errs.value = 'Eşik değeri bir sayı olmalıdır.'
+      params = { operator, value: v }
+    } else {
+      const k = Number(n)
+      if (!Number.isInteger(k) || k < 2 || k > 10) errs.n = 'Ölçüm sayısı 2 ile 10 arasında olmalıdır.'
+      params = { n: k, direction }
+    }
+    if (readingType === 'BP' && field !== 'primary') params.field = field
+    setFormErrors(errs)
+    if (Object.keys(errs).length > 0) return
+
+    setSaving(true)
+    setError(null)
+    setNotice(null)
+    try {
+      const created = await apiPost<AlertRule>('/rules', {
+        name: name.trim(),
+        reading_type: readingType,
+        rule_kind: kind,
+        condition_params: params,
+        severity,
+        patient_id: patientId ? Number(patientId) : null,
+      })
+      setNotice(`"${created.name}" taslak olarak kaydedildi. Uyarı üretmesi için önce klinik onay verin, sonra aktifleştirin.`)
+      setShowForm(false)
+      setName('')
+      setValue('')
+      if (statusFilter === 'ALL' || statusFilter === 'DRAFT') setRules((list) => [created, ...(list ?? [])])
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Kural kaydedilemedi.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <section>
+      <div className="dash-head">
+        <h1>Uyarı kuralları</h1>
+        {!showForm && (
+          <button type="button" className="btn btn-primary" onClick={() => { setShowForm(true); setFormErrors({}) }}>
+            + Yeni kural
+          </button>
+        )}
+      </div>
+      <p className="muted">
+        Kural sırası: <strong>Taslak</strong> → <strong>Klinik onay</strong> (kaynak zorunlu) → <strong>Aktif</strong>.
+        Yalnızca aktif kurallar uyarı üretir.
+      </p>
+
+      {showForm && (
+        <form className="form-card rule-form card" onSubmit={submitCreate} noValidate>
+          <h2>Yeni kural</h2>
+          <label htmlFor="rule-name">Kural adı</label>
+          <input id="rule-name" value={name} maxLength={100} onChange={(e) => setName(e.target.value)}
+            placeholder="Kan şekeri çok yüksek" aria-invalid={!!formErrors.name} />
+          {formErrors.name && <p className="field-error">{formErrors.name}</p>}
+
+          <label htmlFor="rule-type">Ölçüm türü</label>
+          <select id="rule-type" value={readingType} onChange={(e) => { setReadingType(e.target.value as ReadingType); setField('primary') }}>
+            {READING_ORDER.map((t) => <option key={t} value={t}>{READING_LABELS[t]}</option>)}
+          </select>
+
+          {readingType === 'BP' && (
+            <>
+              <label htmlFor="rule-field">Tansiyonun hangi değeri?</label>
+              <select id="rule-field" value={field} onChange={(e) => setField(e.target.value)}>
+                <option value="primary">Büyük tansiyon (sistolik)</option>
+                <option value="diastolic">Küçük tansiyon (diyastolik)</option>
+              </select>
+            </>
+          )}
+
+          <fieldset>
+            <legend>Kural türü</legend>
+            <div className="radio-group">
+              <label className="radio">
+                <input type="radio" name="kind" checked={kind === 'THRESHOLD'} onChange={() => setKind('THRESHOLD')} />
+                Eşik (tek ölçüm)
+              </label>
+              <label className="radio">
+                <input type="radio" name="kind" checked={kind === 'TREND'} onChange={() => setKind('TREND')} />
+                Trend (art arda ölçümler)
+              </label>
+            </div>
+          </fieldset>
+
+          {kind === 'THRESHOLD' ? (
+            <div className="inline-fields">
+              <div>
+                <label htmlFor="rule-op">Koşul</label>
+                <select id="rule-op" value={operator} onChange={(e) => setOperator(e.target.value)}>
+                  {OPERATORS.map((o) => <option key={o} value={o}>{OPERATOR_TEXT[o]}</option>)}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="rule-value">Eşik değeri</label>
+                <input id="rule-value" inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)}
+                  placeholder="250" aria-invalid={!!formErrors.value} />
+              </div>
+            </div>
+          ) : (
+            <div className="inline-fields">
+              <div>
+                <label htmlFor="rule-n">Kaç ölçüm?</label>
+                <input id="rule-n" type="number" min={2} max={10} value={n} onChange={(e) => setN(e.target.value)}
+                  aria-invalid={!!formErrors.n} />
+              </div>
+              <div>
+                <label htmlFor="rule-dir">Yön</label>
+                <select id="rule-dir" value={direction} onChange={(e) => setDirection(e.target.value)}>
+                  <option value="increasing">Sürekli artış</option>
+                  <option value="decreasing">Sürekli düşüş</option>
+                </select>
+              </div>
+            </div>
+          )}
+          {formErrors.value && <p className="field-error">{formErrors.value}</p>}
+          {formErrors.n && <p className="field-error">{formErrors.n}</p>}
+
+          <label htmlFor="rule-sev">Önem</label>
+          <select id="rule-sev" value={severity} onChange={(e) => setSeverity(e.target.value as AlertSeverity)}>
+            <option value="INFO">{SEVERITY_LABEL.INFO}</option>
+            <option value="WARNING">{SEVERITY_LABEL.WARNING}</option>
+            <option value="URGENT">{SEVERITY_LABEL.URGENT}</option>
+          </select>
+
+          <label htmlFor="rule-patient">Kimin için?</label>
+          <select id="rule-patient" value={patientId} onChange={(e) => setPatientId(e.target.value)}>
+            <option value="">Tüm hastalar (genel kural)</option>
+            {patients.map((p) => <option key={p.patient_id} value={p.patient_id}>{p.full_name}</option>)}
+          </select>
+          <p className="hint">Hastaya özel kuralı yalnızca o hastaya atanmış doktor yönetir.</p>
+
+          <div className="card-actions">
+            <button type="submit" className="btn btn-primary" disabled={saving}>Taslak olarak kaydet</button>
+            <button type="button" className="btn btn-light" onClick={() => setShowForm(false)}>Vazgeç</button>
+          </div>
+        </form>
+      )}
+
+      <div className="filter-row" role="group" aria-label="Kural durumu filtresi">
+        {STATUS_FILTERS.map((s) => (
+          <button key={s} type="button" className={`btn btn-small ${statusFilter === s ? 'btn-primary' : 'btn-light'}`}
+            aria-pressed={statusFilter === s} onClick={() => setStatusFilter(s)}>
+            {s === 'ALL' ? 'Tümü' : RULE_STATUS_LABEL[s]}
+          </button>
+        ))}
+      </div>
+
+      {notice && <p className="alert alert-ok" role="status">{notice}</p>}
+      {error && <p className="alert alert-error" role="alert">{error}</p>}
+      {rules === null && !error && <p>Yükleniyor…</p>}
+      {rules && rules.length === 0 && <p className="alert alert-ok">Bu durumda kural yok.</p>}
+
+      <div className="card-grid">
+        {rules?.map((r) => (
+          <article key={r.rule_id} className={`card rule-card rule-${r.approval_status.toLowerCase()}`}>
+            <div className="alert-top">
+              <span className={`badge rule-badge-${r.approval_status.toLowerCase()}`}>{RULE_STATUS_LABEL[r.approval_status]}</span>
+              <span className={`badge sev-badge-${r.severity.toLowerCase()}`}>{SEVERITY_LABEL[r.severity]}</span>
+            </div>
+            <h3>{r.name}</h3>
+            <p className="rule-condition">{describe(r)}</p>
+            <p className="hint">{patientName(r.patient_id)}</p>
+            <p className="hint">Yazan: {r.created_by_name} · {formatTime(r.created_at)}</p>
+            {r.approved_by_name && (
+              <p className="hint">Onaylayan: {r.approved_by_name} · {formatTime(r.approved_at)}<br />Kaynak: {r.source_reference}</p>
+            )}
+
+            {validatingId === r.rule_id ? (
+              <form className="close-form" onSubmit={(e) => submitValidate(e, r)} noValidate>
+                <label htmlFor={`src-${r.rule_id}`}>Klinik kaynak (zorunlu)</label>
+                <input id={`src-${r.rule_id}`} value={source} maxLength={300}
+                  placeholder="ADA 2025 hiperglisemi önerisi" aria-invalid={sourceError !== null}
+                  onChange={(e) => { setSource(e.target.value); setSourceError(null) }} />
+                {sourceError && <p className="field-error">{sourceError}</p>}
+                <div className="card-actions">
+                  <button type="submit" className="btn btn-primary btn-small" disabled={busyId === r.rule_id}>Onayla</button>
+                  <button type="button" className="btn btn-light btn-small" onClick={() => setValidatingId(null)}>Vazgeç</button>
+                </div>
+              </form>
+            ) : (
+              <div className="card-actions">
+                {r.approval_status === 'DRAFT' && (
+                  <button type="button" className="btn btn-primary btn-small" disabled={busyId === r.rule_id}
+                    onClick={() => { setValidatingId(r.rule_id); setSource(''); setSourceError(null) }}>
+                    Klinik onay ver
+                  </button>
+                )}
+                {r.approval_status === 'CLINICALLY_VALIDATED' && (
+                  <button type="button" className="btn btn-primary btn-small" disabled={busyId === r.rule_id}
+                    onClick={() => change(r, 'activate')}>
+                    Aktifleştir
+                  </button>
+                )}
+                {r.approval_status !== 'RETIRED' && (
+                  <button type="button" className="btn btn-danger btn-small" disabled={busyId === r.rule_id}
+                    onClick={() => change(r, 'retire')}>
+                    Kullanımdan kaldır
+                  </button>
+                )}
+              </div>
+            )}
+          </article>
+        ))}
+      </div>
+    </section>
+  )
+}

@@ -2,6 +2,7 @@ import { useAuth } from '../auth/AuthContext'
 import { ROLE_LABELS } from '../auth/roles'
 import AdminDashboardPage from './AdminDashboardPage'
 import CaregiverPanelPage from './CaregiverPanelPage'
+import DoctorDashboard from './DoctorDashboard'
 import PatientDashboard from './PatientDashboard'
 
 // Giriş sonrası açılan geçici panel. Rol panelleri hazır oldukça buradan yönlendirilecek:
@@ -19,7 +20,7 @@ export default function DashboardPage() {
       {user.role === 'YONETICI' && <AdminDashboardPage />}
       {user.role === 'BAKICI' && <CaregiverPanelPage />}
       {user.role === 'HASTA' && <PatientDashboard />}
-      {user.role === 'DOKTOR' && <p className="muted">Rolünüze özel panel hazırlanıyor.</p>}
+      {user.role === 'DOKTOR' && <DoctorDashboard />}
       <p className="disclaimer">Bu sistem bir tanı aracı değildir ve acil durum hizmeti yerine geçmez.</p>
     </section>
   )

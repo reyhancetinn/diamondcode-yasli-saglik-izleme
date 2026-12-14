@@ -40,7 +40,10 @@ export default function LabsPage() {
     apiGet<AccessiblePatient[]>('/patients/accessible')
       .then((list) => {
         setPatients(list)
-        if (list.length > 0) setPatientId(list[0].patient_id)
+        // Doktor panelinden gelindiyse (?hasta=ID) o hasta seçili açılır (G2).
+        const wanted = Number(new URLSearchParams(window.location.search).get('hasta'))
+        const preselect = list.find((p) => p.patient_id === wanted) ?? list[0]
+        if (preselect) setPatientId(preselect.patient_id)
       })
       .catch((err) => setError(err instanceof ApiError ? err.message : 'Hasta listesi yüklenemedi.'))
   }, [])
