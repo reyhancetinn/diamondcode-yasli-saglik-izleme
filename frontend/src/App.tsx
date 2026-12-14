@@ -22,7 +22,7 @@ function TopBar() {
 
   return (
     <header className="topbar">
-      <strong>DiamondCode</strong>
+      <strong>Akıllı Yaşlı Sağlığı İzleme</strong>
       <nav>
         <Link to="/">Ana sayfa</Link>
         {user ? (
