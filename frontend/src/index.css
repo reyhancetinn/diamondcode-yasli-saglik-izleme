@@ -164,3 +164,42 @@ input[type='radio'], input[type='checkbox'] { width: 24px; height: 24px; }
 .alert-item.sev-urgent { border-color: #8a1c14; background: #fdf0ef; }
 .alert-top { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
 .badge-status { background: #e3e9ee; color: #17222b; }
+
+/* ---------------- Uyarı Merkezi, kurallar, doktor paneli (D4 · G2) ---------------- */
+.filter-row { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 1rem 0 0.5rem; }
+.filter-row .btn { margin: 0; }
+.btn-light { border-color: #0b3d5c; }
+.alert-message { font-size: 1.1rem; font-weight: 600; }
+.review-note { background: #fff; border: 1px solid #d0d9e0; border-radius: 6px; padding: 0.4rem 0.6rem; }
+.close-form { display: flex; flex-direction: column; margin-top: 0.75rem; max-width: 560px; }
+.close-form label { font-weight: 600; margin-bottom: 0.3rem; }
+textarea { font: inherit; font-size: 1rem; padding: 0.5rem 0.75rem; border: 2px solid #5b6b78; border-radius: 8px; resize: vertical; }
+textarea:focus { outline: 3px solid #f2a900; outline-offset: 2px; }
+.field-error { color: #8a1c14; font-weight: 600; margin: 0.3rem 0 0; }
+[aria-invalid='true'] { border-color: #8a1c14; }
+
+.rule-form { max-width: 640px; margin-top: 1rem; }
+.rule-form h2 { margin-top: 0; }
+.inline-fields { display: flex; flex-wrap: wrap; gap: 1rem; }
+.inline-fields > div { display: flex; flex-direction: column; flex: 1; min-width: 160px; }
+.rule-condition { font-size: 1.15rem; font-weight: 700; color: #0b3d5c; }
+.rule-card.rule-retired { opacity: 0.75; background: #f6f9fb; }
+.rule-badge-draft { background: #e3e9ee; color: #17222b; }
+.rule-badge-clinically_validated { background: #e0ecff; color: #0b3d5c; }
+.rule-badge-active { background: #d8f3dc; color: #0b5d1e; }
+.rule-badge-retired { background: #eef1f4; color: #3a4650; }
+.sev-badge-info { background: #e3e9ee; color: #17222b; }
+.sev-badge-warning { background: #fff0cc; color: #6b4300; }
+.sev-badge-urgent { background: #fde2e1; color: #8a1c14; }
+
+a.stat-card { text-decoration: none; }
+.card-warn { border-color: #b45f06; }
+.card-urgent { border-color: #8a1c14; border-width: 3px; }
+form.form-card { display: flex; flex-direction: column; }
+form.form-card label { font-weight: 600; margin-top: 1rem; margin-bottom: 0.3rem; }
+form.form-card h2 { margin: 0; }
+form.form-card .btn[type='submit'] { align-self: flex-start; }
+.topbar nav { gap: 0.25rem; }
+.topbar a { white-space: nowrap; padding: 0.5rem 0.6rem; }
+.topbar-user { margin: 0 0.5rem; }
+.card .badge + .badge { margin-left: 0.4rem; }
