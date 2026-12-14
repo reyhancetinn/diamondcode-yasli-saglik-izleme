@@ -196,18 +196,44 @@ def _fmt(value: Decimal) -> str:
     return f"{value.normalize():f}"
 
 
-def _message(rule: _Rule, reading: _Reading, evidence: list[_Reading]) -> str:
-    label = _TYPE_LABELS.get(reading.reading_type, reading.reading_type)
+# Hastaya gösterilen mesaj sade olmalı: kural adı ("TEST - ...") ve teknik koşul
+# metni yazılmaz (Toplantı 2 geri bildirimi). Kural bilgisi uyarının rule_id ve
+# evidence alanlarında zaten saklanıyor.
+_POSSESSIVE = {
+    "GLUCOSE": "Kan şekeriniz",
+    "BP": "Tansiyonunuz",
+    "HEART_RATE": "Nabzınız",
+    "SPO2": "Oksijen düzeyiniz (SpO2)",
+    "TEMPERATURE": "Vücut ısınız",
+    "WEIGHT": "Kilonuz",
+}
+_DIRECTION_WORD = {">=": "yüksek", ">": "yüksek", "<=": "düşük", "<": "düşük"}
+
+
+def _has_active_doctor(db: Session, patient_id: int) -> bool:
+    return db.execute(
+        text(
+            "SELECT 1 FROM PatientAssignments WHERE patient_id = :pid "
+            "AND assignment_type = 'DOCTOR' AND status = 'ACTIVE' LIMIT 1"
+        ),
+        {"pid": patient_id},
+    ).first() is not None
+
+
+def _message(db: Session, rule: _Rule, reading: _Reading, evidence: list[_Reading]) -> str:
+    subject = _POSSESSIVE.get(reading.reading_type, _TYPE_LABELS.get(reading.reading_type, reading.reading_type))
     if rule.rule_kind == "THRESHOLD":
         shown = _fmt(reading.value_primary)
         if reading.value_secondary is not None:
             shown += f"/{_fmt(reading.value_secondary)}"
-        detail = f"{label} {shown} {reading.unit} (koşul: {rule.params['operator']} {rule.params['value']})"
+        word = _DIRECTION_WORD.get(rule.params.get("operator"), "dikkat gerektiren düzeyde")
+        msg = f"{subject} {word} ölçüldü ({shown} {reading.unit})."
     else:
-        direction = "artış" if rule.params["direction"] == "increasing" else "düşüş"
+        verb = "yükseliyor" if rule.params["direction"] == "increasing" else "düşüyor"
         values = " → ".join(_fmt(e.value_primary) for e in evidence)
-        detail = f"{label}: art arda {len(evidence)} ölçümde {direction} ({values} {reading.unit})"
-    msg = f"{rule.name}: {detail}."
+        msg = f"{subject} art arda {len(evidence)} ölçümde {verb} ({values} {reading.unit})."
+    if _has_active_doctor(db, reading.patient_id):
+        msg += " Doktorunuz bilgilendirildi."
     if rule.severity == "URGENT":
         msg += " " + URGENT_NOTE
     return msg[:500]
@@ -270,7 +296,7 @@ def _upsert_alert(db: Session, rule: _Rule, reading: _Reading, evidence: list[_R
         {
             "pid": reading.patient_id, "rid": rule.rule_id, "trig": reading.reading_id,
             "ev": json.dumps(evidence_ids), "ver": rule.version, "sev": rule.severity,
-            "msg": _message(rule, reading, evidence), "ws": window_start, "we": window_end,
+            "msg": _message(db, rule, reading, evidence), "ws": window_start, "we": window_end,
         },
     )
     return result.lastrowid

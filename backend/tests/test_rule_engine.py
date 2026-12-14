@@ -170,6 +170,31 @@ def test_threshold_creates_alert_with_required_fields(db):
     assert "260" in a["message"]
 
 
+def test_patient_message_is_plain_language(db):
+    # Toplantı 2 geri bildirimi: hastaya kural adı ("TEST") ve teknik koşul gösterilmez
+    rule = add_rule(db)
+    add_reading(db, 260)
+    [a] = alerts_for(db, rule)
+    assert a["message"].startswith("Kan şekeriniz yüksek ölçüldü (260 mg/dL).")
+    assert "TEST" not in a["message"] and "koşul" not in a["message"] and ">=" not in a["message"]
+
+
+def test_message_mentions_doctor_only_when_one_is_assigned(db):
+    rule = add_rule(db)
+    add_reading(db, 260)                                  # seed: hastaya doktor atanmış
+    add_reading(db, 280, patient_id=make_patient(db))     # yeni hastanın doktoru yok
+    with_doc, without_doc = alerts_for(db, rule)
+    assert with_doc["message"].endswith("Doktorunuz bilgilendirildi.")
+    assert "Doktorunuz" not in without_doc["message"]
+
+
+def test_low_threshold_says_low(db):
+    rule = add_rule(db, reading_type="SPO2", params={"operator": "<", "value": 90})
+    add_reading(db, 85, reading_type="SPO2", unit="%")
+    [a] = alerts_for(db, rule)
+    assert a["message"].startswith("Oksijen düzeyiniz (SpO2) düşük ölçüldü (85 %).")
+
+
 def test_threshold_not_met_creates_no_alert(db):
     rule = add_rule(db)
     _, ids = add_reading(db, 240)

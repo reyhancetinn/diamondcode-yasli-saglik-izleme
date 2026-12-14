@@ -7,7 +7,7 @@ type Series = { name: string; color: string; points: { t: number; v: number }[] 
 
 const W = 720
 const H = 300
-const PAD = { left: 64, right: 24, top: 20, bottom: 48 }
+const PAD = { left: 64, right: 24, top: 40, bottom: 48 }
 const DAY = 24 * 60 * 60 * 1000
 
 function toMs(utcIso: string) {
@@ -95,7 +95,7 @@ export default function ReadingsChart({
             {new Date(t).toLocaleDateString('tr-TR', { day: '2-digit', month: '2-digit' })}
           </text>
         ))}
-        <text x={PAD.left - 8} y={14} textAnchor="end" fontSize="14" fill="#444">
+        <text x={PAD.left} y={16} textAnchor="start" fontSize="14" fill="#444">
           {unit}
         </text>
         {series.map((s) => {
