@@ -456,3 +456,12 @@ def test_admin_can_list_and_retire_rules_but_not_manage(client, db, auth_header)
     assert client.post("/api/rules/2/activate", headers=h).status_code == 403
     assert client.post("/api/rules/2/versions", headers=h,
                        json={"condition_params": {"n": 4, "direction": "increasing"}, "severity": "INFO"}).status_code == 403
+
+
+def test_history_can_be_filtered_by_type(client, db):
+    pid, h, _ = new_patient(db)
+    post_reading(client, h, pid, "GLUCOSE", 100, _now() - timedelta(hours=3))
+    post_reading(client, h, pid, "HEART_RATE", 70, _now() - timedelta(hours=2))
+    rows = client.get(f"/api/patients/{pid}/readings?days=7&reading_type=HEART_RATE", headers=h).json()
+    assert [r["reading_type"] for r in rows] == ["HEART_RATE"]
+    assert client.get(f"/api/patients/{pid}/readings?days=7&reading_type=XYZ", headers=h).status_code == 422

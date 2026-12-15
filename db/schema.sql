@@ -126,6 +126,8 @@ CREATE TABLE HealthReadings (
   CONSTRAINT chk_hr_device CHECK (source = 'MANUAL' OR device_identifier IS NOT NULL)    -- BR-10
 ) ENGINE=InnoDB;
 CREATE INDEX idx_hr_patient_type_time ON HealthReadings (patient_id, reading_type, measured_at);
+-- Dönem bazlı geçmiş ve panelde son ölçüm için (NFR-12; yük testinde eklendi)
+CREATE INDEX idx_hr_patient_time ON HealthReadings (patient_id, measured_at);
 
 -- 7) ECGRecords (MVP'de ertelendi; model korundu) --------------------
 CREATE TABLE ECGRecords (

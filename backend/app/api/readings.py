@@ -316,8 +316,11 @@ def list_readings(
     days: int = Query(default=7, ge=1, le=3650),
     date_from: date | None = Query(default=None, alias="from"),
     date_to: date | None = Query(default=None, alias="to"),
+    reading_type: str | None = Query(default=None),
 ):
     """FR-45: 7/30/90 gün (days) veya özel aralık (from/to, YYYY-AA-GG) için geçmiş.
+
+    İsteğe bağlı `reading_type` ile yalnızca bir türün ölçümleri döner.
 
     Her satırda FR-22/FR-23 fark, yüzde ve hız değerleri; kiloda FR-21 BMI bulunur.
     İptal edilen (VOIDED) kayıtlar listede görünür ama karşılaştırmaya katılmaz (FR-20).
@@ -335,34 +338,33 @@ def list_readings(
     else:
         start, end = now - timedelta(days=days), now + timedelta(days=1)
 
+    if reading_type is not None and reading_type not in READING_TYPES:
+        raise _invalid(f"Geçersiz ölçüm türü. Beklenen: {', '.join(READING_TYPES)}.")
+    # Ekran türleri tek tek gösterdiği için tür filtresi verilebilir (yalnızca o tür çekilir).
+    type_filter = " AND hr.reading_type = :rt" if reading_type else ""
     rows = [
         dict(r)
         for r in db.execute(
             text(
                 _LIST_SELECT
                 + " WHERE hr.patient_id = :pid AND hr.measured_at >= :start AND hr.measured_at <= :end"
+                + type_filter
                 + " ORDER BY hr.measured_at ASC, hr.reading_id ASC"
             ),
-            {"pid": patient_id, "start": start, "end": end},
+            {"pid": patient_id, "start": start, "end": end, "rt": reading_type},
         ).mappings().all()
     ]
 
     # Dönemin ilk ölçümü de karşılaştırılabilsin diye her türün dönem öncesi son geçerli ölçümü.
+    # Her tür için tek satırlık indeks taraması (idx_hr_patient_type_time, geriye doğru).
     prev_by_type: dict[str, dict] = {}
-    for r in db.execute(
-        text(
-            """
-            SELECT hr.reading_type, hr.value_primary, hr.value_secondary, hr.measured_at
-            FROM HealthReadings hr
-            JOIN (SELECT reading_type, MAX(measured_at) AS m FROM HealthReadings
-                  WHERE patient_id = :pid AND status = 'ACTIVE' AND measured_at < :start
-                  GROUP BY reading_type) last
-              ON last.reading_type = hr.reading_type AND last.m = hr.measured_at
-            WHERE hr.patient_id = :pid AND hr.status = 'ACTIVE'
-            """
-        ),
-        {"pid": patient_id, "start": start},
-    ).mappings().all():
+    prev_sql = " UNION ALL ".join(
+        f"""(SELECT reading_type, value_primary, value_secondary, measured_at FROM HealthReadings
+             WHERE patient_id = :pid AND reading_type = '{t}' AND status = 'ACTIVE' AND measured_at < :start
+             ORDER BY measured_at DESC LIMIT 1)"""
+        for t in (READING_TYPES if reading_type is None else (reading_type,))
+    )
+    for r in db.execute(text(prev_sql), {"pid": patient_id, "start": start}).mappings().all():
         prev_by_type[r["reading_type"]] = dict(r)
 
     height = _patient_height(db, patient_id)

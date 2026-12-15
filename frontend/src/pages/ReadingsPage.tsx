@@ -100,7 +100,7 @@ export default function ReadingsPage() {
   const canEnter = selectedPatient?.can_enter_readings ?? false
   const canVoid = selectedPatient?.can_void ?? false
 
-  const query = period === 'custom' ? `from=${from}&to=${to}` : `days=${period}`
+  const query = (period === 'custom' ? `from=${from}&to=${to}` : `days=${period}`) + `&reading_type=${viewType}`
 
   const loadReadings = useCallback(() => {
     if (patientId == null || !canView) {
@@ -192,6 +192,7 @@ export default function ReadingsPage() {
     }
   }
 
+  // Backend yalnızca seçilen türü döner; tür değişirken eski liste kısa süre görünmesin diye yine süzülür.
   const shown = useMemo(() => (readings ?? []).filter((r) => r.reading_type === viewType), [readings, viewType])
   const viewMeta = TYPE_META[viewType]
   const range =

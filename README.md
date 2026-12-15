@@ -111,7 +111,9 @@ Seed'de kan şekeri `110 → 180` yüklüdür; tetikleyici `260` ölçümü ve �
 
 ### Bilinen sapmalar ve sonraki aşama
 
-Diamond Code ile Toplantı 1'de kararlaştırıldığı gibi şu modüller sonraki aşamaya bırakıldı: yapay zekâ asistanı, MFA (FR-03, NFR-08), cihazdan içe aktarma, e-posta bildirimi ve eskalasyon, EKG ve PDF rapor. Ayrıca kurulum (dağıtım) aşamasına ait olanlar: TLS (NFR-01), veritabanının bekleme halinde şifrelenmesi (NFR-03'ün disk kısmı; MySQL keyring ile), otomatik yedekleme (NFR-30), OWASP ASVS denetimi (NFR-04) ve yük testleri (NFR-12–16).
+Diamond Code ile Toplantı 1'de kararlaştırıldığı gibi şu modüller sonraki aşamaya bırakıldı: yapay zekâ asistanı, MFA (FR-03, NFR-08), cihazdan içe aktarma, e-posta bildirimi ve eskalasyon, EKG ve PDF rapor. Ayrıca kurulum (dağıtım) aşamasına ait olanlar: TLS (NFR-01), veritabanının bekleme halinde şifrelenmesi (NFR-03'ün disk kısmı; MySQL keyring ile), otomatik yedekleme (NFR-30, Toplantı 2'de "sonraki sürüm" olarak onaylandı) ve OWASP ASVS denetimi (NFR-04).
+
+**Performans (NFR-12–15):** 10.000 ölçümlü hasta ve 100 eş zamanlı kullanıcıyla ölçüldü; hedeflerin tamamı karşılandı. Ayrıntılar ve yeniden çalıştırma: [docs/performans-testi.md](docs/performans-testi.md).
 
 ## Çalışma kuralları
 
