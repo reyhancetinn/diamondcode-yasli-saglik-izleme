@@ -105,6 +105,8 @@ Seed'de kan şekeri `110 → 180` yüklüdür; tetikleyici `260` ölçümü ve �
 | Şifre sıfırlama | Bağlantı 30 dk geçerli ve tek kullanımlık. E-posta servisi sonraki aşamada olduğu için geliştirmede (`APP_ENV=development`) bağlantı ekranda ve backend konsolunda gösterilir | FR-04 |
 | Oturum | Hareketsizlik süresi: doktor/yönetici 15 dk, hasta/bakıcı 30 dk. Her işlemde süre yeniden başlar; dolunca giriş sayfasına yönlenir | FR-05 |
 | Hesap kilidi | 5 hatalı denemede 15 dk kilit | NFR-09 |
+| Hesap yönetimi | Yönetici hesabı askıya alır (açık oturumu hemen kapanır), yeniden etkinleştirir, rol değiştirir; kendi hesabına bu işlemleri yapamaz | FR-07 |
+| Kural devre dışı bırakma | Yönetici kuralları görür ve devre dışı bırakır; kural yazma ve onay doktordadır | FR-27, BR-26 |
 | Denetim kaydı | Giriş, kayıt, atama, ölçüm, iptal, kural, uyarı geçişleri, profil ve şifre işlemleri; salt ekleme | BR-31, FR-53 |
 
 ### Bilinen sapmalar ve sonraki aşama

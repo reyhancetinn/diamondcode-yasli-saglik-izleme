@@ -64,7 +64,7 @@ export default function LoginPage() {
       )}
       {expired && !loggedOut && !error && (
         <p className="alert alert-warn" role="status">
-          Uzun süre işlem yapılmadığı için oturumunuz sona erdi. Lütfen tekrar giriş yapın.
+          Oturumunuz sona erdi. Lütfen tekrar giriş yapın.
         </p>
       )}
       <form onSubmit={onSubmit} noValidate>

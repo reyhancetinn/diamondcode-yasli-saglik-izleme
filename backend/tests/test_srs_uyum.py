@@ -378,3 +378,81 @@ def test_doctor_adds_comment_patient_cannot(client, db, auth_header):
     assert r.status_code == 200 and r.json()["doctor_comment"] == "Önceki sonuçla benzer."
     assert client.patch(f"/api/labs/{lab_id}/comment", headers=auth_header((5, "DOKTOR")),
                         json={"doctor_comment": "x"}).status_code == 403
+
+
+# ================================================================ FR-07 hesap ve rol yönetimi
+ADMIN = SEED_USERS["yonetici"]
+
+
+def test_admin_lists_users_without_health_data(client, auth_header):
+    r = client.get("/api/admin/users", headers=auth_header(ADMIN))
+    assert r.status_code == 200
+    rows = {u["email"]: u for u in r.json()}
+    assert rows["hasta@demo.local"]["status"] == "ACTIVE" and rows["bekleyen@demo.local"]["status"] == "PENDING"
+    assert set(rows["hasta@demo.local"]) == {"user_id", "full_name", "email", "role", "status", "created_at", "last_login_at"}
+    assert client.get("/api/admin/users", headers=auth_header(SEED_USERS["doktor"])).status_code == 403
+
+
+def test_suspend_ends_session_and_blocks_login_then_reactivate(client, db, auth_header):
+    bakici = auth_header(SEED_USERS["bakici"])
+    assert client.get("/api/auth/me", headers=bakici).status_code == 200
+    r = client.post("/api/admin/users/4/suspend", headers=auth_header(ADMIN), json={"reason": "test"})
+    assert r.status_code == 200 and r.json()["is_active"] is False
+    assert client.get("/api/auth/me", headers=bakici).status_code == 401          # açık oturum sonlandı
+    login = client.post("/api/auth/login", json={"email": "bakici@demo.local", "password": "Demo1234!Demo"})
+    assert login.status_code == 403 and "askıya" in login.json()["detail"]
+    pending = [u["email"] for u in client.get("/api/admin/pending-users", headers=auth_header(ADMIN)).json()]
+    assert "bakici@demo.local" not in pending                                       # onay listesine düşmez
+    assert client.post("/api/admin/users/4/approve", headers=auth_header(ADMIN)).status_code == 409
+
+    r = client.post("/api/admin/users/4/reactivate", headers=auth_header(ADMIN))
+    assert r.status_code == 200 and r.json()["is_active"] is True
+    assert client.post("/api/auth/login", json={"email": "bakici@demo.local", "password": "Demo1234!Demo"}).status_code == 200
+    actions = db.execute(text("SELECT action_type FROM AuditLogs WHERE entity_type='Users' AND entity_id=4")).scalars().all()
+    assert "ACCOUNT_SUSPENDED" in actions and "ACCOUNT_REACTIVATED" in actions
+
+
+def test_admin_cannot_suspend_or_change_own_account(client, auth_header):
+    assert client.post("/api/admin/users/1/suspend", headers=auth_header(ADMIN)).status_code == 409
+    assert client.post("/api/admin/users/1/role", headers=auth_header(ADMIN), json={"role": "HASTA"}).status_code == 409
+
+
+def test_reactivate_only_suspended(client, auth_header):
+    assert client.post("/api/admin/users/6/reactivate", headers=auth_header(ADMIN)).status_code == 409  # bekleyen
+    assert client.post("/api/admin/users/3/reactivate", headers=auth_header(ADMIN)).status_code == 409  # aktif
+
+
+def test_role_change_rules(client, db, auth_header):
+    h = auth_header(ADMIN)
+    # Bakıcının aktif ataması var -> önce sonlandırılmalı
+    r = client.post("/api/admin/users/4/role", headers=h, json={"role": "YONETICI"})
+    assert r.status_code == 409 and "atama" in r.json()["detail"]
+    # Atanmamış doktor (user 5) -> hasta bilgisi yok, hasta yapılamaz
+    r = client.post("/api/admin/users/5/role", headers=h, json={"role": "HASTA"})
+    assert r.status_code == 409 and "hasta bilgileri" in r.json()["detail"]
+    # Atanmamış doktor -> bakıcı olabilir
+    r = client.post("/api/admin/users/5/role", headers=h, json={"role": "BAKICI"})
+    assert r.status_code == 200 and r.json()["role"] == "BAKICI"
+    assert db.execute(text("SELECT details FROM AuditLogs WHERE action_type='ROLE_CHANGED' AND entity_id=5")).scalar() == "DOKTOR -> BAKICI"
+    # Yeni rol hemen geçerli: artık kural ekranına giremez
+    assert client.get("/api/rules", headers=auth_header((5, "BAKICI"))).status_code == 403
+    # Geri doktor yapılabilir (ruhsat bilgisi duruyor)
+    assert client.post("/api/admin/users/5/role", headers=h, json={"role": "DOKTOR"}).status_code == 200
+
+
+# ================================================================ FR-27 / BR-26 yönetici kuralı devre dışı bırakır
+def test_admin_can_list_and_retire_rules_but_not_manage(client, db, auth_header):
+    h = auth_header(ADMIN)
+    rules = client.get("/api/rules", headers=h).json()
+    assert {r["rule_id"] for r in rules} >= {1, 2}
+    r = client.post("/api/rules/1/retire", headers=h)
+    assert r.status_code == 200 and r.json()["approval_status"] == "RETIRED"
+    assert db.execute(text("SELECT details FROM AuditLogs WHERE action_type='RULE_RETIRED' AND entity_id=1")).scalar().endswith("(yönetici)")
+    # oluşturma, onay, aktifleştirme ve sürüm yalnızca doktorda
+    assert client.post("/api/rules", headers=h, json={"name": "yonetici kurali", "reading_type": "GLUCOSE",
+                       "rule_kind": "THRESHOLD", "condition_params": {"operator": ">=", "value": 300},
+                       "severity": "WARNING"}).status_code == 403
+    assert client.post("/api/rules/2/validate", headers=h, json={"source_reference": "x yz"}).status_code == 403
+    assert client.post("/api/rules/2/activate", headers=h).status_code == 403
+    assert client.post("/api/rules/2/versions", headers=h,
+                       json={"condition_params": {"n": 4, "direction": "increasing"}, "severity": "INFO"}).status_code == 403

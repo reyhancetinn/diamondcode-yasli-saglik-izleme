@@ -186,16 +186,22 @@ def authenticate(db: Session, email: str, password: str, ip: str | None) -> dict
 
     # Şifre doğru. Pasif hesap bilgisi yalnızca doğru şifreden sonra söylenir.
     if not user["is_active"]:
-        rejected = db.execute(
-            text(
-                "SELECT 1 FROM AuditLogs WHERE entity_type = 'Users' AND entity_id = :id "
-                "AND action_type = 'ACCOUNT_REJECTED' LIMIT 1"
-            ),
-            {"id": user["user_id"]},
-        ).first()
-        reason = "kayıt talebi reddedilmiş" if rejected else "hesap onay bekliyor"
+        marks = set(
+            db.execute(
+                text(
+                    "SELECT DISTINCT action_type FROM AuditLogs WHERE entity_type = 'Users' AND entity_id = :id "
+                    "AND action_type IN ('ACCOUNT_REJECTED', 'ACCOUNT_SUSPENDED')"
+                ),
+                {"id": user["user_id"]},
+            ).scalars()
+        )
+        suspended = "ACCOUNT_SUSPENDED" in marks
+        rejected = "ACCOUNT_REJECTED" in marks
+        reason = "hesap askıda" if suspended else "kayıt talebi reddedilmiş" if rejected else "hesap onay bekliyor"
         log_action(db, "LOGIN", "DENIED", user_id=user["user_id"], ip_address=ip, details=reason)
         db.commit()
+        if suspended:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Hesabınız yönetici tarafından askıya alındı.")
         if rejected:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Kayıt talebiniz yönetici tarafından reddedildi.")
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Hesabınız yönetici onayı bekliyor.")

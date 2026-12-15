@@ -296,3 +296,9 @@ form.form-card .radio-group > label:not(.radio):not(.checkbox) { flex: 1 1 10rem
 .data-table tr.row-voided td { color: #555; text-decoration: line-through; text-decoration-color: #999; }
 .data-table tr.row-voided td:last-child, .data-table tr.row-voided td:nth-last-child(2) { text-decoration: none; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* ---------------------------------------------------------------- yönetici: kullanıcılar (FR-07) */
+.badge-muted { background: #e6eaee; color: #333; }
+.inline-label { display: inline-flex; align-items: center; gap: 0.5rem; font-weight: 600; margin: 0.5rem 0; flex-wrap: wrap; }
+.role-edit { display: inline-flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.role-edit .btn { margin: 0; }

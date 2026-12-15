@@ -4,6 +4,7 @@ import { ROLE_LABELS } from './auth/roles'
 import ProtectedRoute from './auth/ProtectedRoute'
 import AdminAssignmentsPage from './pages/AdminAssignmentsPage'
 import AdminPendingUsersPage from './pages/AdminPendingUsersPage'
+import AdminUsersPage from './pages/AdminUsersPage'
 import AlertsPage from './pages/AlertsPage'
 import CaregiversPage from './pages/CaregiversPage'
 import DashboardPage from './pages/DashboardPage'
@@ -34,10 +35,11 @@ function TopBar() {
             {user.role !== 'YONETICI' && <Link to="/olcumler">Ölçümler</Link>}
             {user.role !== 'YONETICI' && <Link to="/laboratuvar">Laboratuvar</Link>}
             {user.role !== 'YONETICI' && <Link to="/uyarilar">Uyarılar</Link>}
-            {user.role === 'DOKTOR' && <Link to="/kurallar">Kurallar</Link>}
+            {(user.role === 'DOKTOR' || user.role === 'YONETICI') && <Link to="/kurallar">Kurallar</Link>}
             {user.role === 'HASTA' && <Link to="/bakicilarim">Bakıcılarım</Link>}
             {user.role === 'YONETICI' && <Link to="/yonetici/onay-bekleyenler">Onay bekleyenler</Link>}
             {user.role === 'YONETICI' && <Link to="/yonetici/doktor-atamalari">Doktor atamaları</Link>}
+            {user.role === 'YONETICI' && <Link to="/yonetici/kullanicilar">Kullanıcılar</Link>}
             <Link to="/profil">Profilim</Link>
             <span className="topbar-user">
               {user.full_name} · {ROLE_LABELS[user.role]}
@@ -84,6 +86,14 @@ export default function App() {
             <Route path="/kayit" element={<RegisterPage />} />
             <Route path="/sifremi-unuttum" element={<ForgotPasswordPage />} />
             <Route path="/sifre-sifirla" element={<ResetPasswordPage />} />
+            <Route
+              path="/yonetici/kullanicilar"
+              element={
+                <ProtectedRoute roles={['YONETICI']}>
+                  <AdminUsersPage />
+                </ProtectedRoute>
+              }
+            />
             <Route
               path="/profil"
               element={
@@ -135,7 +145,7 @@ export default function App() {
             <Route
               path="/kurallar"
               element={
-                <ProtectedRoute roles={['DOKTOR']}>
+                <ProtectedRoute roles={['DOKTOR', 'YONETICI']}>
                   <RulesPage />
                 </ProtectedRoute>
               }

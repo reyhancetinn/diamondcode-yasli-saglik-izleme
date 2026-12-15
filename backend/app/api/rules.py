@@ -8,8 +8,9 @@ POST /api/rules/{rule_id}/retire     -> emekliye ayır (-> RETIRED)
 POST /api/rules/{rule_id}/versions   -> kuralı değiştir: yeni sürüm (DRAFT) oluşturur (FR-27, BR-16)
 
 Kurallar (Toplantı 1, karar 9-10-12):
-- Yalnızca DOKTOR kural oluşturur ve yönetir. Diğer roller 403 alır ve
-  AuditLogs'a ACCESS_DENIED yazılır.
+- Yalnızca DOKTOR kural oluşturur, onaylar ve aktifleştirir. YÖNETİCİ kuralları okur ve
+  devre dışı bırakır (FR-27, BR-26 "O, devre dışı bırakma", UC-17); oluşturamaz, onaylayamaz.
+  Diğer roller 403 alır ve AuditLogs'a ACCESS_DENIED yazılır.
 - Kurallar koda sabit yazılmaz; AlertRules tablosuna kayıt olarak girilir.
 - Yaşam döngüsü: DRAFT -> CLINICALLY_VALIDATED -> ACTIVE -> RETIRED.
   Aşama atlanamaz (DRAFT -> ACTIVE reddedilir). Yalnızca ACTIVE kural uyarı üretir
@@ -216,11 +217,11 @@ def _load(db: Session, rule_id: int) -> RuleOut:
 def list_rules(
     approval_status: ApprovalStatus | None = Query(default=None),
     reading_type: ReadingType | None = Query(default=None),
-    doctor: CurrentUser = Depends(require_role(Role.DOKTOR)),
+    doctor: CurrentUser = Depends(require_role(Role.DOKTOR, Role.YONETICI)),
     db: Session = Depends(get_db),
 ):
-    """Doktorun görebildiği kurallar (sistem geneli + atandığı hastalara özel), en yeni önce."""
-    where = [_DOCTOR_SCOPE]
+    """Doktor: sistem geneli + atandığı hastalara özel kurallar. Yönetici: tüm kurallar (BR-26 "O")."""
+    where = [_DOCTOR_SCOPE] if doctor.role == Role.DOKTOR else ["1 = 1"]
     params: dict = {"uid": doctor.user_id}
     if approval_status:
         where.append("ar.approval_status = :st")
@@ -366,18 +367,29 @@ def activate_rule(
 def retire_rule(
     rule_id: int,
     request: Request,
-    doctor: CurrentUser = Depends(require_role(Role.DOKTOR)),
+    doctor: CurrentUser = Depends(require_role(Role.DOKTOR, Role.YONETICI)),
     db: Session = Depends(get_db),
 ):
-    """Kuralı kullanımdan kaldırır. Silinmez; mevcut uyarılar kurala bağlı kalır."""
-    rule = _get_rule_for_update(db, request, doctor, rule_id)
+    """Kuralı kullanımdan kaldırır (devre dışı bırakma). Silinmez; mevcut uyarılar kurala bağlı kalır.
+
+    Doktor (hastaya özel kuralda atanmış olmalı) veya yönetici (her kural) yapabilir.
+    """
+    if doctor.role == Role.YONETICI:
+        rule = db.execute(
+            text("SELECT rule_id, patient_id, approval_status FROM AlertRules WHERE rule_id = :id FOR UPDATE"),
+            {"id": rule_id},
+        ).mappings().first()
+        if rule is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Kural bulunamadı.")
+    else:
+        rule = _get_rule_for_update(db, request, doctor, rule_id)
     if rule["approval_status"] == "RETIRED":
         raise HTTPException(status.HTTP_409_CONFLICT, "Kural zaten emekliye ayrılmış (RETIRED).")
     db.execute(text("UPDATE AlertRules SET approval_status = 'RETIRED' WHERE rule_id = :id"), {"id": rule_id})
     log_action(
         db, "RULE_RETIRED", "SUCCESS", user_id=doctor.user_id, patient_id=rule["patient_id"],
         entity_type="AlertRules", entity_id=rule_id, ip_address=_ip(request),
-        details=f"{rule['approval_status']} -> RETIRED",
+        details=f"{rule['approval_status']} -> RETIRED" + (" (yönetici)" if doctor.role == Role.YONETICI else ""),
     )
     db.commit()
     return _load(db, rule_id)

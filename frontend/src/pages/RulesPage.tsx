@@ -5,6 +5,7 @@ import {
 } from '../api/client'
 import { RULE_STATUS_LABEL, SEVERITY_LABEL, formatTime } from '../api/alertLabels'
 import { READING_LABELS, READING_ORDER } from '../api/readingTypes'
+import { useAuth } from '../auth/AuthContext'
 
 // D4: Kural yönetimi ekranı (FR-27, BR-13). Yalnızca doktor.
 // Yeni kural her zaman TASLAK açılır. Sıra: Taslak -> Klinik onay (kaynak zorunlu) -> Aktif.
@@ -12,6 +13,7 @@ import { READING_LABELS, READING_ORDER } from '../api/readingTypes'
 // o anda yapılabilecek işlemin butonunu gösterir.
 // Sürümleme (FR-27, BR-16): aktif kural düzenlenmez; "Değiştir" yeni bir taslak sürüm açar.
 // Yeni sürüm aktifleşince eski sürüm otomatik olarak kullanımdan kalkar.
+// Yönetici (FR-27, BR-26 "O, devre dışı bırakma"): kuralları görür ve yalnızca devre dışı bırakır.
 
 const OPERATORS = ['>=', '>', '<=', '<'] as const
 const OPERATOR_TEXT: Record<string, string> = { '>=': '≥', '>': '>', '<=': '≤', '<': '<' }
@@ -29,6 +31,8 @@ function describe(rule: AlertRule): string {
 }
 
 export default function RulesPage() {
+  const { user } = useAuth()
+  const isAdmin = user?.role === 'YONETICI'
   const [rules, setRules] = useState<AlertRule[] | null>(null)
   const [patients, setPatients] = useState<AccessiblePatient[]>([])
   const [statusFilter, setStatusFilter] = useState<RuleApproval | 'ALL'>('ALL')
@@ -216,7 +220,7 @@ export default function RulesPage() {
     <section>
       <div className="dash-head">
         <h1>Uyarı kuralları</h1>
-        {!showForm && (
+        {!showForm && !isAdmin && (
           <button type="button" className="btn btn-primary" onClick={() => { setShowForm(true); setFormErrors({}) }}>
             + Yeni kural
           </button>
@@ -225,6 +229,7 @@ export default function RulesPage() {
       <p className="muted">
         Kural sırası: <strong>Taslak</strong> → <strong>Klinik onay</strong> (kaynak zorunlu) → <strong>Aktif</strong>.
         Yalnızca aktif kurallar uyarı üretir.
+        {isAdmin && ' Yönetici olarak kuralları görebilir ve gerekirse devre dışı bırakabilirsiniz; kural yazma ve onaylama doktordadır.'}
       </p>
 
       {showForm && (
@@ -420,19 +425,19 @@ export default function RulesPage() {
               </form>
             ) : (
               <div className="card-actions">
-                {r.approval_status === 'DRAFT' && (
+                {!isAdmin && r.approval_status === 'DRAFT' && (
                   <button type="button" className="btn btn-primary btn-small" disabled={busyId === r.rule_id}
                     onClick={() => { setValidatingId(r.rule_id); setSource(''); setSourceError(null) }}>
                     Klinik onay ver
                   </button>
                 )}
-                {r.approval_status === 'CLINICALLY_VALIDATED' && (
+                {!isAdmin && r.approval_status === 'CLINICALLY_VALIDATED' && (
                   <button type="button" className="btn btn-primary btn-small" disabled={busyId === r.rule_id}
                     onClick={() => change(r, 'activate')}>
                     Aktifleştir
                   </button>
                 )}
-                {r.approval_status === 'ACTIVE' && (
+                {!isAdmin && r.approval_status === 'ACTIVE' && (
                   <button type="button" className="btn btn-light btn-small" disabled={busyId === r.rule_id}
                     onClick={() => openVersion(r)}>
                     Değiştir (yeni sürüm)
@@ -441,7 +446,7 @@ export default function RulesPage() {
                 {r.approval_status !== 'RETIRED' && (
                   <button type="button" className="btn btn-danger btn-small" disabled={busyId === r.rule_id}
                     onClick={() => change(r, 'retire')}>
-                    Kullanımdan kaldır
+                    {isAdmin ? 'Devre dışı bırak' : 'Kullanımdan kaldır'}
                   </button>
                 )}
               </div>
