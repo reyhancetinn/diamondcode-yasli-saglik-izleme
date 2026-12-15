@@ -35,6 +35,8 @@ from typing import Sequence
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.services.audit import log_action
+
 SUPPORTED_KINDS = ("THRESHOLD", "TREND")
 URGENT_NOTE = "Bu uyarı müdahale garantisi vermez; acil durumda 112'yi arayın."
 
@@ -278,19 +280,19 @@ def _upsert_alert(db: Session, rule: _Rule, reading: _Reading, evidence: list[_R
         )
         return open_alert["alert_id"]
 
-    # Uygulama içi bildirim: uyarı oluştuğu an Uyarı Merkezi'nde görünür, bu yüzden
-    # sistem durumu doğrudan NOTIFIED yapar (FR-33). E-posta bildirimi sonraki aşamada.
+    # FR-33: uyarı önce NEW olarak oluşturulur. Uygulama içi bildirim (Uyarı Merkezi) aynı
+    # anda yapıldığı için sistem durumu hemen NOTIFIED'a geçirir ve her iki olayı da
+    # "sistem" (user_id = NULL) adına AuditLogs'a yazar. E-posta bildirimi sonraki aşamada.
     result = db.execute(
         text(
             """
             INSERT INTO Alerts
                 (patient_id, rule_id, triggering_reading_id, evidence_reading_ids, rule_version, severity,
                  status, message, window_start, window_end, occurrence_count, last_occurrence_at,
-                 notification_status, notified_at)
+                 notification_status)
             VALUES
                 (:pid, :rid, :trig, :ev, :ver, :sev,
-                 'NOTIFIED', :msg, :ws, :we, 1, UTC_TIMESTAMP(),
-                 'SENT', UTC_TIMESTAMP())
+                 'NEW', :msg, :ws, :we, 1, UTC_TIMESTAMP(), 'PENDING')
             """
         ),
         {
@@ -299,7 +301,27 @@ def _upsert_alert(db: Session, rule: _Rule, reading: _Reading, evidence: list[_R
             "msg": _message(db, rule, reading, evidence), "ws": window_start, "we": window_end,
         },
     )
-    return result.lastrowid
+    alert_id = result.lastrowid
+    log_action(
+        db, "ALERT_CREATED", "SUCCESS", patient_id=reading.patient_id,
+        entity_type="Alerts", entity_id=alert_id,
+        details=f"sistem: kural #{rule.rule_id} v{rule.version} ({rule.severity}) -> NEW",
+    )
+    db.execute(
+        text(
+            """
+            UPDATE Alerts SET status = 'NOTIFIED', notification_status = 'SENT', notified_at = UTC_TIMESTAMP()
+            WHERE alert_id = :aid AND status = 'NEW'
+            """
+        ),
+        {"aid": alert_id},
+    )
+    log_action(
+        db, "ALERT_NOTIFIED", "SUCCESS", patient_id=reading.patient_id,
+        entity_type="Alerts", entity_id=alert_id,
+        details="sistem: NEW -> NOTIFIED (uygulama içi bildirim)",
+    )
+    return alert_id
 
 
 def evaluate_reading(db: Session, reading_id: int) -> list[int]:

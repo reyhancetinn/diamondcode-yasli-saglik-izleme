@@ -1,13 +1,13 @@
 """DC-03: kayıt ve giriş testleri (veritabanı gerekir).
 
-Seed hesapları: hasta@demo.local / doktor@demo.local ... şifre Demo1234!
+Seed hesapları: hasta@demo.local / doktor@demo.local ... şifre Demo1234!Demo
 """
 from sqlalchemy import text
 
 PATIENT = {
     "full_name": "Test Hasta",
     "email": "yeni.hasta@test.local",
-    "password": "Sifre1234",
+    "password": "GuvenliSifre2026",
     "role": "HASTA",
     "kvkk_consent": True,
     "birth_date": "1950-05-10",
@@ -73,7 +73,7 @@ def test_patient_without_height_is_rejected(client):
 
 
 def test_weak_password_is_rejected(client):
-    assert client.post("/api/auth/register", json={**PATIENT, "password": "sadeceharf"}).status_code == 422
+    assert client.post("/api/auth/register", json={**PATIENT, "password": "sadeceharfdenolusan"}).status_code == 422
 
 
 def test_duplicate_email_is_rejected(client):
@@ -90,7 +90,7 @@ def test_duplicate_license_is_rejected(client, db):
 
 # ---------------------------------------------------------------- giriş
 def test_login_success_returns_token_and_me_works(client, db):
-    r = client.post("/api/auth/login", json={"email": "hasta@demo.local", "password": "Demo1234!"})
+    r = client.post("/api/auth/login", json={"email": "hasta@demo.local", "password": "Demo1234!Demo"})
     assert r.status_code == 200
     data = r.json()
     assert data["user"]["role"] == "HASTA"
@@ -100,7 +100,7 @@ def test_login_success_returns_token_and_me_works(client, db):
 
 
 def test_login_email_is_case_insensitive(client):
-    r = client.post("/api/auth/login", json={"email": "HASTA@demo.local", "password": "Demo1234!"})
+    r = client.post("/api/auth/login", json={"email": "HASTA@demo.local", "password": "Demo1234!Demo"})
     assert r.status_code == 200
 
 
@@ -112,7 +112,7 @@ def test_login_wrong_password_increments_counter(client, db):
 
 
 def test_unknown_email_gives_same_error(client):
-    r = client.post("/api/auth/login", json={"email": "yok@demo.local", "password": "Demo1234!"})
+    r = client.post("/api/auth/login", json={"email": "yok@demo.local", "password": "Demo1234!Demo"})
     assert r.status_code == 401
     assert r.json()["detail"] == "E-posta veya şifre hatalı."
 
@@ -121,7 +121,7 @@ def test_five_wrong_passwords_lock_account(client):
     for _ in range(5):
         client.post("/api/auth/login", json={"email": "hasta@demo.local", "password": "yanlis123"})
     # Doğru şifre bile kilitliyken kabul edilmez.
-    r = client.post("/api/auth/login", json={"email": "hasta@demo.local", "password": "Demo1234!"})
+    r = client.post("/api/auth/login", json={"email": "hasta@demo.local", "password": "Demo1234!Demo"})
     assert r.status_code == 423
 
 
@@ -134,7 +134,7 @@ def test_inactive_account_cannot_login(client):
 
 def test_successful_login_resets_counter(client, db):
     client.post("/api/auth/login", json={"email": "hasta@demo.local", "password": "yanlis123"})
-    client.post("/api/auth/login", json={"email": "hasta@demo.local", "password": "Demo1234!"})
+    client.post("/api/auth/login", json={"email": "hasta@demo.local", "password": "Demo1234!Demo"})
     assert _count(db, "SELECT failed_login_count FROM Users WHERE user_id = 3") == 0
 
 

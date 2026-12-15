@@ -7,11 +7,14 @@ import AdminPendingUsersPage from './pages/AdminPendingUsersPage'
 import AlertsPage from './pages/AlertsPage'
 import CaregiversPage from './pages/CaregiversPage'
 import DashboardPage from './pages/DashboardPage'
+import ForgotPasswordPage from './pages/ForgotPasswordPage'
 import HomePage from './pages/HomePage'
 import LabsPage from './pages/LabsPage'
 import LoginPage from './pages/LoginPage'
+import ProfilePage from './pages/ProfilePage'
 import ReadingsPage from './pages/ReadingsPage'
 import RegisterPage from './pages/RegisterPage'
+import ResetPasswordPage from './pages/ResetPasswordPage'
 import RulesPage from './pages/RulesPage'
 
 // Üst menü: giriş yapılmışsa role göre bağlantılar, değilse Giriş / Kayıt.
@@ -35,6 +38,7 @@ function TopBar() {
             {user.role === 'HASTA' && <Link to="/bakicilarim">Bakıcılarım</Link>}
             {user.role === 'YONETICI' && <Link to="/yonetici/onay-bekleyenler">Onay bekleyenler</Link>}
             {user.role === 'YONETICI' && <Link to="/yonetici/doktor-atamalari">Doktor atamaları</Link>}
+            <Link to="/profil">Profilim</Link>
             <span className="topbar-user">
               {user.full_name} · {ROLE_LABELS[user.role]}
             </span>
@@ -42,6 +46,12 @@ function TopBar() {
               type="button"
               className="btn btn-light"
               onClick={() => {
+                // Giriş sayfasında "Çıkış yaptınız." mesajı gösterilsin diye
+                try {
+                  sessionStorage.setItem('loggedOut', '1')
+                } catch {
+                  /* depolama kapalıysa mesaj gösterilmez */
+                }
                 logout()
                 navigate('/giris')
               }}
@@ -72,6 +82,16 @@ export default function App() {
             <Route path="/" element={<HomePage />} />
             <Route path="/giris" element={<LoginPage />} />
             <Route path="/kayit" element={<RegisterPage />} />
+            <Route path="/sifremi-unuttum" element={<ForgotPasswordPage />} />
+            <Route path="/sifre-sifirla" element={<ResetPasswordPage />} />
+            <Route
+              path="/profil"
+              element={
+                <ProtectedRoute>
+                  <ProfilePage />
+                </ProtectedRoute>
+              }
+            />
             <Route
               path="/panel"
               element={

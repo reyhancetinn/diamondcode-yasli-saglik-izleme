@@ -7,7 +7,10 @@ hastaları buradan alır:
 Dönen küme:
 - Hasta: yalnızca kendisi.
 - Atanmış doktor: ACTIVE atandığı hastalar.
-- Bakıcı: ölçüm veya laboratuvar görme izni olduğu hastalar.
+- Bakıcı: ölçüm görme, ölçüm girme veya laboratuvar görme izni olduğu hastalar.
+
+Her hasta için kullanıcının izinleri de döner; ekranlar formu/listeyi buna göre gösterir
+(FR-42: izin dışı alan arayüzde görünmez).
 - Yönetici: boş (sağlık verisine erişmez, BR-27).
 """
 from datetime import date
@@ -27,6 +30,10 @@ class AccessiblePatient(BaseModel):
     patient_id: int
     full_name: str
     birth_date: date
+    can_view_readings: bool
+    can_enter_readings: bool
+    can_view_labs: bool
+    can_void: bool
 
 
 @router.get("/accessible", response_model=list[AccessiblePatient])
@@ -37,7 +44,12 @@ def list_accessible_patients(
     rows = db.execute(
         text(
             """
-            SELECT DISTINCT p.patient_id, u.full_name, p.birth_date
+            SELECT p.patient_id, u.full_name, p.birth_date,
+                   MAX(p.user_id = :uid) AS is_self,
+                   MAX(pa.assignment_type = 'DOCTOR') AS is_doctor,
+                   MAX(pa.assignment_type = 'CAREGIVER' AND pa.can_view_readings = 1) AS cg_view,
+                   MAX(pa.assignment_type = 'CAREGIVER' AND pa.can_enter_readings = 1) AS cg_enter,
+                   MAX(pa.assignment_type = 'CAREGIVER' AND pa.can_view_labs = 1) AS cg_labs
             FROM Patients p
             JOIN Users u ON u.user_id = p.user_id
             LEFT JOIN PatientAssignments pa
@@ -46,10 +58,24 @@ def list_accessible_patients(
                   AND pa.assignee_user_id = :uid
             WHERE p.user_id = :uid
                OR pa.assignment_type = 'DOCTOR'
-               OR (pa.assignment_type = 'CAREGIVER' AND (pa.can_view_readings = 1 OR pa.can_view_labs = 1))
+               OR (pa.assignment_type = 'CAREGIVER'
+                   AND (pa.can_view_readings = 1 OR pa.can_enter_readings = 1 OR pa.can_view_labs = 1))
+            GROUP BY p.patient_id, u.full_name, p.birth_date
             ORDER BY u.full_name
             """
         ),
         {"uid": user.user_id},
     ).mappings().all()
-    return [AccessiblePatient(**r) for r in rows]
+    out: list[AccessiblePatient] = []
+    for r in rows:
+        is_self, is_doctor = bool(r["is_self"]), bool(r["is_doctor"])
+        out.append(
+            AccessiblePatient(
+                patient_id=r["patient_id"], full_name=r["full_name"], birth_date=r["birth_date"],
+                can_view_readings=is_self or is_doctor or bool(r["cg_view"]),
+                can_enter_readings=is_self or bool(r["cg_enter"]),   # doktor ölçüm girmez (BR-26)
+                can_view_labs=is_self or is_doctor or bool(r["cg_labs"]),
+                can_void=is_self or is_doctor,                        # bakıcı iptal edemez
+            )
+        )
+    return out

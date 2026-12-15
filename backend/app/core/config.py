@@ -29,9 +29,21 @@ class Settings(BaseSettings):
     APP_ENV: str = "development"
     FRONTEND_ORIGIN: str = "http://localhost:5173"
 
-    # Kimlik doğrulama (JWT) - DC-03'te kullanılacak
+    # Kimlik doğrulama (JWT)
     JWT_SECRET: str = "degistir"
-    JWT_EXPIRES_MIN: int = 30
+    # FR-05 hareketsizlik zaman aşımı: hasta/bakıcı 30 dk, doktor/yönetici 15 dk.
+    # Her başarılı istekte süre yeniden başlar (kayan oturum).
+    JWT_EXPIRES_MIN: int = 30          # hasta ve bakıcı
+    JWT_EXPIRES_MIN_STAFF: int = 15    # doktor ve yönetici
+    PASSWORD_RESET_MIN: int = 30       # FR-04: sıfırlama bağlantısı geçerlilik süresi
+
+    # NFR-03: hassas alanların uygulama düzeyinde şifrelenmesi (AES-256-GCM).
+    # 32 baytlık anahtarın base64 hali. Boşsa JWT_SECRET'tan türetilir (yalnızca geliştirme).
+    DATA_ENCRYPTION_KEY: str = ""
+
+    def session_minutes(self, role: str) -> int:
+        """Role göre hareketsizlik süresi (FR-05)."""
+        return self.JWT_EXPIRES_MIN_STAFF if role in ("DOKTOR", "YONETICI") else self.JWT_EXPIRES_MIN
 
     @property
     def database_url(self) -> str:

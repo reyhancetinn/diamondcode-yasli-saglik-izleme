@@ -2,6 +2,11 @@
 // Giriş yapılmışsa JWT token her isteğe otomatik eklenir (DC-05).
 
 const TOKEN_KEY = 'dc_token'
+const SESSION_HEADER = 'X-Session-Token'
+/** Oturum süresi dolunca (FR-05) yayınlanan olay; AuthContext dinler. */
+export const SESSION_EXPIRED_EVENT = 'dc-session-expired'
+/** Belirteç her değiştiğinde yayınlanır; AuthContext hareketsizlik sayacını yeniler. */
+export const TOKEN_CHANGED_EVENT = 'dc-token-changed'
 
 export function getToken(): string | null {
   try {
@@ -17,6 +22,19 @@ export function setToken(token: string | null) {
     else localStorage.removeItem(TOKEN_KEY)
   } catch {
     // Tarayıcı depolamaya izin vermiyorsa oturum yalnızca bu sekmede kalır.
+  }
+  window.dispatchEvent(new Event(TOKEN_CHANGED_EVENT))
+}
+
+/** Belirtecin bitiş zamanı (ms); okunamazsa null. İmza doğrulaması backend'dedir. */
+export function tokenExpiry(token: string | null): number | null {
+  if (!token) return null
+  try {
+    const part = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')
+    const payload = JSON.parse(atob(part)) as { exp?: number }
+    return typeof payload.exp === 'number' ? payload.exp * 1000 : null
+  } catch {
+    return null
   }
 }
 
@@ -58,7 +76,15 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     throw new ApiError(0, "Sunucuya ulaşılamadı. Backend çalışıyor mu?")
   }
 
+  // FR-05 kayan oturum: başarılı her istekte backend yeni belirteç döner.
+  const renewed = response.headers.get(SESSION_HEADER)
+  if (renewed && response.ok && getToken()) setToken(renewed)
+
   const data = await response.json().catch(() => null)
+  if (response.status === 401 && token) {
+    // Oturum süresi dolmuş veya geçersiz: giriş sayfasına dönülür.
+    window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
+  }
   if (!response.ok) throw new ApiError(response.status, errorMessage(response.status, data))
   return data as T
 }
@@ -66,12 +92,18 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 export const apiGet = <T>(path: string) => request<T>('GET', path)
 export const apiPost = <T>(path: string, body?: unknown) => request<T>('POST', path, body)
 export const apiPatch = <T>(path: string, body?: unknown) => request<T>('PATCH', path, body)
+export const apiPut = <T>(path: string, body?: unknown) => request<T>('PUT', path, body)
 
 // ---------------------------------------------------------------- hasta/ölçüm tipleri (DC-09)
 export type AccessiblePatient = {
   patient_id: number
   full_name: string
   birth_date: string
+  // Kullanıcının bu hastadaki izinleri (FR-42: izin dışı alan arayüzde gösterilmez)
+  can_view_readings: boolean
+  can_enter_readings: boolean
+  can_view_labs: boolean
+  can_void: boolean
 }
 
 export type ReadingType = 'GLUCOSE' | 'BP' | 'HEART_RATE' | 'SPO2' | 'TEMPERATURE' | 'WEIGHT'
@@ -97,6 +129,12 @@ export type Reading = {
   void_reason: string | null
   entered_by_user_id: number
   entered_by_name: string
+  // Türetilmiş değerler (FR-21/22/23); karşılaştırma yoksa null
+  diff: number | null
+  diff_secondary: number | null
+  diff_pct: number | null
+  rate_per_hour: number | null
+  bmi: number | null
 }
 
 export type ReadingCreated = {
@@ -108,6 +146,7 @@ export type ReadingCreated = {
   unit: string
   measured_at: string
   status: string
+  bmi: number | null
   triggered_alerts: AlertBrief[]
 }
 

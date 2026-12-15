@@ -70,7 +70,9 @@ def get_access(db: Session, patient_id: int, user_id: int) -> PatientAccess | No
         patient_user_id=patient["user_id"],
         is_self=is_self,
         is_doctor=is_doctor,
-        can_enter_readings=is_self or is_doctor or cg_flag("can_enter_readings"),
+        # BR-26: doktor ölçüm EKLEYEMEZ (yalnızca okur ve gerekçeyle iptal eder); FR-13 aktörleri
+        # hasta ve ölçüm girme izinli bakıcıdır.
+        can_enter_readings=is_self or cg_flag("can_enter_readings"),
         can_view_readings=is_self or is_doctor or cg_flag("can_view_readings"),
         can_view_labs=is_self or is_doctor or cg_flag("can_view_labs"),
     )

@@ -12,8 +12,8 @@ from app.core.security import (
     verify_password,
 )
 
-# db/seed.sql'deki demo hesapların "Demo1234!" hash'i
-SEED_HASH = "$2b$12$TaSk4nIITzzhAIJr5v.CNusud0h4TFALye8DcwpVKExwk38U2hB92"
+# db/seed.sql'deki demo hesapların "Demo1234!Demo" hash'i
+SEED_HASH = "$2b$12$Ij.YYOEfsNDNKx7.RXC4Oufi2QMjnJTklOAGvl/ofDrz3q9iuUfNa"
 
 
 def test_hash_is_not_plain_text_and_verifies():
@@ -29,11 +29,11 @@ def test_wrong_password_is_rejected():
 
 
 def test_seed_demo_password_matches_seed_hash():
-    assert verify_password("Demo1234!", SEED_HASH)
+    assert verify_password("Demo1234!Demo", SEED_HASH)
 
 
 def test_broken_hash_does_not_crash():
-    assert not verify_password("Demo1234!", "bozuk-hash")
+    assert not verify_password("Demo1234!Demo", "bozuk-hash")
 
 
 def test_token_roundtrip_contains_user_and_role():

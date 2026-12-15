@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { Link, Navigate } from 'react-router-dom'
 import { ApiError, apiPost, type RegisterRequest, type RegisterResponse } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
+import PasswordInput from '../components/PasswordInput'
 
 type RequestedRole = RegisterRequest['role']
 
@@ -15,7 +16,7 @@ const ROLE_OPTIONS: { value: RequestedRole; label: string }[] = [
 function validate(f: FormState): string | null {
   if (f.full_name.trim().length < 2) return 'Ad soyad en az 2 karakter olmalıdır.'
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email.trim())) return 'Geçerli bir e-posta adresi girin.'
-  if (f.password.length < 8) return 'Şifre en az 8 karakter olmalıdır.'
+  if (f.password.length < 12) return 'Şifre en az 12 karakter olmalıdır.'
   if (!/[A-Za-zÇĞİÖŞÜçğıöşü]/.test(f.password) || !/\d/.test(f.password))
     return 'Şifre en az bir harf ve bir rakam içermelidir.'
   if (f.password !== f.password2) return 'Şifreler birbiriyle eşleşmiyor.'
@@ -160,23 +161,11 @@ export default function RegisterPage() {
         <input id="phone" type="tel" value={form.phone} onChange={(e) => set('phone', e.target.value)} />
 
         <label htmlFor="password">Şifre</label>
-        <input
-          id="password"
-          type="password"
-          autoComplete="new-password"
-          value={form.password}
-          onChange={(e) => set('password', e.target.value)}
-        />
-        <p className="hint">En az 8 karakter; en az bir harf ve bir rakam.</p>
+        <PasswordInput id="password" autoComplete="new-password" value={form.password} onChange={(v) => set('password', v)} />
+        <p className="hint">En az 12 karakter; en az bir harf ve bir rakam.</p>
 
         <label htmlFor="password2">Şifre (tekrar)</label>
-        <input
-          id="password2"
-          type="password"
-          autoComplete="new-password"
-          value={form.password2}
-          onChange={(e) => set('password2', e.target.value)}
-        />
+        <PasswordInput id="password2" autoComplete="new-password" value={form.password2} onChange={(v) => set('password2', v)} />
 
         {form.role === 'HASTA' && (
           <>

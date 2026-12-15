@@ -5,6 +5,7 @@ POST /api/rules                      -> yeni kural oluştur (DRAFT)
 POST /api/rules/{rule_id}/validate   -> klinik onay (DRAFT -> CLINICALLY_VALIDATED)
 POST /api/rules/{rule_id}/activate   -> devreye al (CLINICALLY_VALIDATED -> ACTIVE)
 POST /api/rules/{rule_id}/retire     -> emekliye ayır (-> RETIRED)
+POST /api/rules/{rule_id}/versions   -> kuralı değiştir: yeni sürüm (DRAFT) oluşturur (FR-27, BR-16)
 
 Kurallar (Toplantı 1, karar 9-10-12):
 - Yalnızca DOKTOR kural oluşturur ve yönetir. Diğer roller 403 alır ve
@@ -18,8 +19,13 @@ Kurallar (Toplantı 1, karar 9-10-12):
 - MVP'de yalnızca THRESHOLD ve TREND türleri oluşturulabilir.
 - Hastaya özel kural (patient_id dolu) yalnızca o hastaya ATANMIŞ doktor tarafından
   oluşturulur ve yönetilir. Sistem geneli kuralı (patient_id boş) her doktor yönetir.
-- Her kural değişikliği AuditLogs'a yazılır (RULE_CREATED, RULE_VALIDATED,
-  RULE_ACTIVATED, RULE_RETIRED). details alanına sağlık verisi yazılmaz.
+- Sürümleme (FR-27, BR-16): mevcut kural düzenlenmez; değişiklik aynı ad ve hasta için
+  sürüm numarası bir artırılmış yeni bir DRAFT kayıt oluşturur ve aynı onay akışından geçer.
+  Yeni sürüm ACTIVE olunca eski ACTIVE sürüm otomatik RETIRED olur. Eski uyarılar
+  üretildikleri sürüme bağlı kalır (Alerts.rule_version). Aynı kuralın onay bekleyen
+  ikinci bir sürümü açılamaz.
+- Her kural değişikliği AuditLogs'a yazılır (RULE_CREATED, RULE_VERSION_CREATED,
+  RULE_VALIDATED, RULE_ACTIVATED, RULE_RETIRED). details alanına sağlık verisi yazılmaz.
 """
 import json
 from datetime import datetime
@@ -45,6 +51,29 @@ ApprovalStatus = Literal["DRAFT", "CLINICALLY_VALIDATED", "ACTIVE", "RETIRED"]
 MAX_TREND_N = 10
 
 
+def check_params(rule_kind: str, reading_type: str, p: dict) -> None:
+    """condition_params, kural motorunun anlayacağı biçimde mi? Değilse ValueError."""
+    try:
+        if rule_kind == "THRESHOLD":
+            if set(p) - {"operator", "value", "field"}:
+                raise InvalidRuleParams("Eşik kuralı yalnızca operator, value ve field alır.")
+            if isinstance(p.get("value"), bool) or not isinstance(p.get("value"), (int, float)):
+                raise InvalidRuleParams("Eşik değeri (value) sayı olmalıdır.")
+            check_threshold(0, p)
+            field = p.get("field", "primary")
+            if field not in ("primary", "systolic", "diastolic"):
+                raise InvalidRuleParams("field yalnızca primary, systolic veya diastolic olabilir.")
+            if field != "primary" and reading_type != "BP":
+                raise InvalidRuleParams("systolic / diastolic alanı yalnızca tansiyon (BP) kuralında kullanılır.")
+        else:  # TREND
+            if set(p) - {"n", "direction", "field"}:
+                raise InvalidRuleParams("Trend kuralı yalnızca n, direction ve field alır.")
+            if trend_size(p) > MAX_TREND_N:
+                raise InvalidRuleParams(f"Trend kuralında n en fazla {MAX_TREND_N} olabilir.")
+    except InvalidRuleParams as exc:
+        raise ValueError(f"Geçersiz kural koşulu: {exc}") from exc
+
+
 # ---------------------------------------------------------------- şemalar
 class RuleCreate(BaseModel):
     name: str = Field(min_length=3, max_length=100)
@@ -65,27 +94,16 @@ class RuleCreate(BaseModel):
     @model_validator(mode="after")
     def _check_params(self):
         """condition_params, kural motorunun anlayacağı biçimde mi? (motorla aynı kontrol)"""
-        p = self.condition_params
-        try:
-            if self.rule_kind == "THRESHOLD":
-                if set(p) - {"operator", "value", "field"}:
-                    raise InvalidRuleParams("Eşik kuralı yalnızca operator, value ve field alır.")
-                if isinstance(p.get("value"), bool) or not isinstance(p.get("value"), (int, float)):
-                    raise InvalidRuleParams("Eşik değeri (value) sayı olmalıdır.")
-                check_threshold(0, p)
-                field = p.get("field", "primary")
-                if field not in ("primary", "systolic", "diastolic"):
-                    raise InvalidRuleParams("field yalnızca primary, systolic veya diastolic olabilir.")
-                if field != "primary" and self.reading_type != "BP":
-                    raise InvalidRuleParams("systolic / diastolic alanı yalnızca tansiyon (BP) kuralında kullanılır.")
-            else:  # TREND
-                if set(p) - {"n", "direction", "field"}:
-                    raise InvalidRuleParams("Trend kuralı yalnızca n, direction ve field alır.")
-                if trend_size(p) > MAX_TREND_N:
-                    raise InvalidRuleParams(f"Trend kuralında n en fazla {MAX_TREND_N} olabilir.")
-        except InvalidRuleParams as exc:
-            raise ValueError(f"Geçersiz kural koşulu: {exc}") from exc
+        check_params(self.rule_kind, self.reading_type, self.condition_params)
         return self
+
+
+class RuleVersionCreate(BaseModel):
+    """Yeni sürümde koşul ve önem derecesi değişebilir; ad, ölçüm türü ve kural türü aynı kalır."""
+    condition_params: dict
+    severity: Severity
+
+
 
 
 class ValidateRequest(BaseModel):
@@ -316,6 +334,24 @@ def activate_rule(
             "Kural önce klinik olarak onaylanmalıdır (CLINICALLY_VALIDATED); "
             f"bu kural {rule['approval_status']}.",
         )
+    # BR-16: aynı kuralın (ad + hasta) önceki ACTIVE sürümü kullanımdan kalkar.
+    info = db.execute(
+        text("SELECT name, patient_id, version FROM AlertRules WHERE rule_id = :id"), {"id": rule_id}
+    ).mappings().first()
+    older = db.execute(
+        text(
+            "SELECT rule_id, version FROM AlertRules WHERE name = :n AND patient_id <=> :p "
+            "AND approval_status = 'ACTIVE' AND rule_id <> :id"
+        ),
+        {"n": info["name"], "p": info["patient_id"], "id": rule_id},
+    ).mappings().all()
+    for o in older:
+        db.execute(text("UPDATE AlertRules SET approval_status = 'RETIRED' WHERE rule_id = :id"), {"id": o["rule_id"]})
+        log_action(
+            db, "RULE_RETIRED", "SUCCESS", user_id=doctor.user_id, patient_id=rule["patient_id"],
+            entity_type="AlertRules", entity_id=o["rule_id"], ip_address=_ip(request),
+            details=f"ACTIVE -> RETIRED (yerine sürüm {info['version']} devreye alındı)",
+        )
     db.execute(text("UPDATE AlertRules SET approval_status = 'ACTIVE' WHERE rule_id = :id"), {"id": rule_id})
     log_action(
         db, "RULE_ACTIVATED", "SUCCESS", user_id=doctor.user_id, patient_id=rule["patient_id"],
@@ -345,3 +381,63 @@ def retire_rule(
     )
     db.commit()
     return _load(db, rule_id)
+
+
+@router.post("/{rule_id}/versions", response_model=RuleOut, status_code=status.HTTP_201_CREATED)
+def create_version(
+    rule_id: int,
+    body: RuleVersionCreate,
+    request: Request,
+    doctor: CurrentUser = Depends(require_role(Role.DOKTOR)),
+    db: Session = Depends(get_db),
+):
+    """FR-27/BR-16: kural değişikliği yeni sürüm (DRAFT) oluşturur; eski sürüm değişmez."""
+    base = _get_rule_for_update(db, request, doctor, rule_id)
+    src = db.execute(
+        text("SELECT name, patient_id, reading_type, rule_kind FROM AlertRules WHERE rule_id = :id"),
+        {"id": rule_id},
+    ).mappings().first()
+    try:
+        check_params(src["rule_kind"], src["reading_type"], body.condition_params)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+
+    pending = db.execute(
+        text(
+            "SELECT 1 FROM AlertRules WHERE name = :n AND patient_id <=> :p "
+            "AND approval_status IN ('DRAFT','CLINICALLY_VALIDATED') LIMIT 1"
+        ),
+        {"n": src["name"], "p": src["patient_id"]},
+    ).first()
+    if pending:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Bu kuralın onay bekleyen bir sürümü zaten var. Önce onu onaylayın veya kullanımdan kaldırın.",
+        )
+    next_version = db.execute(
+        text("SELECT MAX(version) + 1 FROM AlertRules WHERE name = :n AND patient_id <=> :p"),
+        {"n": src["name"], "p": src["patient_id"]},
+    ).scalar()
+    result = db.execute(
+        text(
+            """
+            INSERT INTO AlertRules
+                (patient_id, created_by_user_id, name, reading_type, rule_kind,
+                 condition_params, severity, approval_status, version)
+            VALUES (:pid, :uid, :name, :rtype, :kind, :params, :sev, 'DRAFT', :ver)
+            """
+        ),
+        {
+            "pid": src["patient_id"], "uid": doctor.user_id, "name": src["name"],
+            "rtype": src["reading_type"], "kind": src["rule_kind"],
+            "params": json.dumps(body.condition_params), "sev": body.severity, "ver": next_version,
+        },
+    )
+    new_id = result.lastrowid
+    log_action(
+        db, "RULE_VERSION_CREATED", "SUCCESS", user_id=doctor.user_id, patient_id=base["patient_id"],
+        entity_type="AlertRules", entity_id=new_id, ip_address=_ip(request),
+        details=f"kural #{rule_id} -> sürüm {next_version} (DRAFT)",
+    )
+    db.commit()
+    return _load(db, new_id)

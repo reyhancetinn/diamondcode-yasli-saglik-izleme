@@ -1,13 +1,33 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { ApiError } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
+import PasswordInput from '../components/PasswordInput'
+
+function readFlag(key: string) {
+  try {
+    return sessionStorage.getItem(key) === '1'
+  } catch {
+    return false
+  }
+}
 
 export default function LoginPage() {
   const { user, login } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
   const from = (location.state as { from?: string } | null)?.from ?? '/panel'
+  // Çıkış sonrası veya oturum zaman aşımı (FR-05) sonrası gösterilecek bilgi
+  const [loggedOut] = useState(() => readFlag('loggedOut'))
+  const [expired] = useState(() => readFlag('sessionExpired'))
+  useEffect(() => {
+    try {
+      sessionStorage.removeItem('loggedOut')
+      sessionStorage.removeItem('sessionExpired')
+    } catch {
+      /* yok say */
+    }
+  }, [])
 
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -37,18 +57,22 @@ export default function LoginPage() {
   return (
     <section className="form-card">
       <h1>Giriş</h1>
+      {loggedOut && !error && (
+        <p className="alert alert-ok" role="status">
+          Çıkış yaptınız.
+        </p>
+      )}
+      {expired && !loggedOut && !error && (
+        <p className="alert alert-warn" role="status">
+          Uzun süre işlem yapılmadığı için oturumunuz sona erdi. Lütfen tekrar giriş yapın.
+        </p>
+      )}
       <form onSubmit={onSubmit} noValidate>
         <label htmlFor="email">E-posta</label>
         <input id="email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
 
         <label htmlFor="password">Şifre</label>
-        <input
-          id="password"
-          type="password"
-          autoComplete="current-password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-        />
+        <PasswordInput id="password" autoComplete="current-password" value={password} onChange={setPassword} />
 
         {error && (
           <p className="alert alert-error" role="alert">
@@ -60,6 +84,9 @@ export default function LoginPage() {
           {sending ? 'Giriş yapılıyor…' : 'Giriş yap'}
         </button>
       </form>
+      <p className="muted">
+        <Link to="/sifremi-unuttum">Şifremi unuttum</Link>
+      </p>
       <p className="muted">
         Hesabınız yok mu? <Link to="/kayit">Kayıt olun</Link>
       </p>

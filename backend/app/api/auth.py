@@ -3,14 +3,21 @@
 POST /api/auth/register  -> rol talebiyle kayıt; hesap PASİF açılır (FR-01)
 POST /api/auth/login     -> e-posta + şifre ile giriş, JWT döner (FR-04, FR-05)
 GET  /api/auth/me        -> giriş yapmış kullanıcının bilgisi
+POST /api/auth/password-reset/request -> sıfırlama bağlantısı iste (FR-04)
+POST /api/auth/password-reset/confirm -> bağlantıdaki belirteçle yeni şifre belirle
 
 Müşteri (Diamond Code) kararları:
 - Rol bir "talep"tir; yönetici onayında doğrulanır. YONETICI kayıtta seçilemez.
 - Doktordan ruhsat numarası alınır (FR-09).
 - KVKK aydınlatma onayı tüm kullanıcılar için zorunludur.
+- Şifre en az 12 karakter, en az bir harf ve bir rakam (FR-04).
+- Sıfırlama bağlantısı 30 dk geçerli ve tek kullanımlıktır. E-posta servisi sonraki
+  aşamada olduğu için geliştirme ortamında (APP_ENV=development) bağlantı sunucu
+  konsoluna yazılır ve yanıtta `dev_reset_link` olarak döner; üretimde dönmez.
 - MFA sonraki aşamada: şifre doğrulama (`authenticate`) ile token üretimi
   (`create_access_token`) ayrı adımlar olduğu için araya MFA eklenebilir.
 """
+import logging
 from datetime import date
 from typing import Literal
 
@@ -21,22 +28,40 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import CurrentUser, get_current_user
 from app.core.config import settings
-from app.core.security import create_access_token, hash_password, verify_password
+from app.core.security import (
+    TokenError,
+    create_access_token,
+    create_reset_token,
+    hash_password,
+    read_reset_token,
+    reset_fingerprint_matches,
+    verify_password,
+)
 from app.db.session import get_db
 from app.services.audit import log_action
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+logger = logging.getLogger("uvicorn.error")
 
+PASSWORD_MIN = 12  # FR-04
 MAX_FAILED_LOGINS = 5
 LOCK_MINUTES = 15
 _EMAIL_PATTERN = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+
+
+def check_password_rules(v: str) -> str:
+    if len(v) < PASSWORD_MIN:
+        raise ValueError(f"Şifre en az {PASSWORD_MIN} karakter olmalıdır.")
+    if not any(c.isalpha() for c in v) or not any(c.isdigit() for c in v):
+        raise ValueError("Şifre en az bir harf ve bir rakam içermelidir.")
+    return v
 
 
 # ---------------------------------------------------------------- şemalar
 class RegisterRequest(BaseModel):
     full_name: str = Field(min_length=2, max_length=120)
     email: str = Field(max_length=150, pattern=_EMAIL_PATTERN)
-    password: str = Field(min_length=8, max_length=72)
+    password: str = Field(max_length=72)
     phone: str | None = Field(default=None, max_length=20)
     role: Literal["HASTA", "DOKTOR", "BAKICI"]
     kvkk_consent: bool
@@ -59,9 +84,7 @@ class RegisterRequest(BaseModel):
     @field_validator("password")
     @classmethod
     def password_rules(cls, v: str) -> str:
-        if not any(c.isalpha() for c in v) or not any(c.isdigit() for c in v):
-            raise ValueError("Şifre en az bir harf ve bir rakam içermelidir.")
-        return v
+        return check_password_rules(v)
 
     @model_validator(mode="after")
     def role_specific_fields(self):
@@ -246,7 +269,7 @@ def register(body: RegisterRequest, request: Request, db: Session = Depends(get_
 
 @router.post("/login", response_model=LoginResponse)
 def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)):
-    """E-posta ve şifre ile giriş. Başarılıysa 30 dk geçerli JWT döner."""
+    """E-posta ve şifre ile giriş. Başarılıysa role göre 15/30 dk geçerli JWT döner (FR-05)."""
     ip = _client_ip(request)
     user = authenticate(db, body.email, body.password, ip)
 
@@ -262,7 +285,7 @@ def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)):
 
     return LoginResponse(
         access_token=create_access_token(user["user_id"], user["role_name"]),
-        expires_in_minutes=settings.JWT_EXPIRES_MIN,
+        expires_in_minutes=settings.session_minutes(user["role_name"]),
         user=UserInfo(
             user_id=user["user_id"], email=user["email"], full_name=user["full_name"], role=user["role_name"]
         ),
@@ -273,3 +296,84 @@ def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)):
 def me(user: CurrentUser = Depends(get_current_user)):
     """Giriş yapmış kullanıcının bilgisi (frontend menüyü buna göre gösterir)."""
     return UserInfo(user_id=user.user_id, email=user.email, full_name=user.full_name, role=user.role)
+
+
+# ---------------------------------------------------------------- şifre sıfırlama (FR-04)
+class ResetRequest(BaseModel):
+    email: str = Field(max_length=150)
+
+
+class ResetRequestResponse(BaseModel):
+    message: str
+    dev_reset_link: str | None = None
+
+
+class ResetConfirm(BaseModel):
+    token: str = Field(min_length=10, max_length=1000)
+    new_password: str = Field(max_length=72)
+
+    @field_validator("new_password")
+    @classmethod
+    def _rules(cls, v: str) -> str:
+        return check_password_rules(v)
+
+
+_RESET_MESSAGE = (
+    "Bu e-posta adresi kayıtlıysa şifre sıfırlama bağlantısı gönderildi. "
+    "Bağlantı 30 dakika geçerlidir."
+)
+
+
+@router.post("/password-reset/request", response_model=ResetRequestResponse)
+def password_reset_request(body: ResetRequest, request: Request, db: Session = Depends(get_db)):
+    """Kayıtlı e-postaya 30 dk geçerli bağlantı. Hesabın var olup olmadığı söylenmez."""
+    email = body.email.strip().lower()
+    row = db.execute(
+        text("SELECT user_id, password_hash, is_active FROM Users WHERE email = :e"), {"e": email}
+    ).mappings().first()
+    ip = _client_ip(request)
+    if row is None or not row["is_active"]:
+        log_action(db, "PASSWORD_RESET_REQUEST", "FAILURE", ip_address=ip,
+                   user_id=row["user_id"] if row else None,
+                   details="bilinmeyen e-posta" if row is None else "hesap aktif değil")
+        db.commit()
+        return ResetRequestResponse(message=_RESET_MESSAGE)
+
+    token = create_reset_token(row["user_id"], row["password_hash"])
+    link = f"{settings.FRONTEND_ORIGIN}/sifre-sifirla?token={token}"
+    log_action(db, "PASSWORD_RESET_REQUEST", "SUCCESS", user_id=row["user_id"], ip_address=ip,
+               entity_type="Users", entity_id=row["user_id"])
+    db.commit()
+
+    # E-posta servisi sonraki aşamada. Geliştirmede bağlantı konsola yazılır ve ekranda gösterilir.
+    dev = settings.APP_ENV == "development"
+    if dev:
+        logger.info("Şifre sıfırlama bağlantısı (%s): %s", email, link)
+    return ResetRequestResponse(message=_RESET_MESSAGE, dev_reset_link=link if dev else None)
+
+
+@router.post("/password-reset/confirm", response_model=RegisterResponse)
+def password_reset_confirm(body: ResetConfirm, request: Request, db: Session = Depends(get_db)):
+    """Belirteç geçerliyse yeni şifreyi kaydeder. Şifre değişince aynı bağlantı tekrar çalışmaz."""
+    try:
+        user_id, fp = read_reset_token(body.token)
+    except TokenError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
+    row = db.execute(
+        text("SELECT user_id, password_hash FROM Users WHERE user_id = :id"), {"id": user_id}
+    ).mappings().first()
+    if row is None or not reset_fingerprint_matches(row["password_hash"], fp):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Bu şifre sıfırlama bağlantısı daha önce kullanılmış.")
+
+    db.execute(
+        text(
+            "UPDATE Users SET password_hash = :h, failed_login_count = 0, locked_until = NULL "
+            "WHERE user_id = :id"
+        ),
+        {"h": hash_password(body.new_password), "id": user_id},
+    )
+    log_action(db, "PASSWORD_RESET", "SUCCESS", user_id=user_id, entity_type="Users", entity_id=user_id,
+               ip_address=_client_ip(request))
+    db.commit()
+    return RegisterResponse(user_id=user_id, message="Şifreniz güncellendi. Yeni şifrenizle giriş yapabilirsiniz.")
