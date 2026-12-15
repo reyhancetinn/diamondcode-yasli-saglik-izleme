@@ -97,6 +97,9 @@ export default function HomePage() {
       <p className="disclaimer home-disclaimer">
         Bu sistem bir tanı aracı değildir ve acil durum hizmeti yerine geçmez. Acil bir durumda 112'yi arayın.
       </p>
+      <p className="muted home-legal">
+        <Link to="/kvkk-aydinlatma-metni">KVKK Aydınlatma Metni</Link>
+      </p>
 
       {(down || (health && !healthy)) && (
         <p className="alert alert-error home-status" role="alert">

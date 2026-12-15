@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import { ApiError, apiGet, apiPut } from '../api/client'
 import { ROLE_LABELS } from '../auth/roles'
 import type { Role } from '../api/client'
@@ -191,7 +192,8 @@ export default function ProfilePage() {
 
             {p.kvkk_consent_at && (
               <p className="muted">
-                KVKK aydınlatma metni onayı: {new Date(p.kvkk_consent_at + 'Z').toLocaleString('tr-TR')}
+                KVKK aydınlatma metni onayı: {new Date(p.kvkk_consent_at + 'Z').toLocaleString('tr-TR')} ·{' '}
+                <Link to="/kvkk-aydinlatma-metni">Metni oku</Link>
               </p>
             )}
           </>

@@ -10,6 +10,7 @@ import CaregiversPage from './pages/CaregiversPage'
 import DashboardPage from './pages/DashboardPage'
 import ForgotPasswordPage from './pages/ForgotPasswordPage'
 import HomePage from './pages/HomePage'
+import KvkkPage from './pages/KvkkPage'
 import LabsPage from './pages/LabsPage'
 import LoginPage from './pages/LoginPage'
 import ProfilePage from './pages/ProfilePage'
@@ -84,6 +85,7 @@ export default function App() {
             <Route path="/" element={<HomePage />} />
             <Route path="/giris" element={<LoginPage />} />
             <Route path="/kayit" element={<RegisterPage />} />
+            <Route path="/kvkk-aydinlatma-metni" element={<KvkkPage />} />
             <Route path="/sifremi-unuttum" element={<ForgotPasswordPage />} />
             <Route path="/sifre-sifirla" element={<ResetPasswordPage />} />
             <Route

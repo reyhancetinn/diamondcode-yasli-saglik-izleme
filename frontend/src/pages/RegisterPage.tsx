@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { Link, Navigate } from 'react-router-dom'
 import { ApiError, apiPost, type RegisterRequest, type RegisterResponse } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
+import KvkkText from '../components/KvkkText'
 import PasswordInput from '../components/PasswordInput'
 
 type RequestedRole = RegisterRequest['role']
@@ -71,9 +72,16 @@ export default function RegisterPage() {
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
+  // KVKK aydınlatma metninin tamamı (FR-01, NFR-05): kayıt ekranından ayrılmadan pencerede okunur.
+  const kvkkRef = useRef<HTMLDialogElement>(null)
+  const [kvkkOpen, setKvkkOpen] = useState(false)
 
   if (user) return <Navigate to="/panel" replace />
 
+  function openKvkk() {
+    setKvkkOpen(true)
+    kvkkRef.current?.showModal()
+  }
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm((f) => ({ ...f, [key]: value }))
 
   async function onSubmit(e: FormEvent) {
@@ -210,11 +218,40 @@ export default function RegisterPage() {
             Kanunu kapsamında yalnızca sağlık takibinizin yapılması amacıyla işlenir; yalnızca yetkilendirdiğiniz
             doktor ve bakıcılar tarafından görüntülenebilir.
           </p>
+          <button type="button" className="btn btn-light btn-small" onClick={openKvkk}>
+            Aydınlatma metninin tamamını oku
+          </button>
           <label className="checkbox">
             <input type="checkbox" checked={form.kvkk_consent} onChange={(e) => set('kvkk_consent', e.target.checked)} />
-            Aydınlatma metnini okudum ve onaylıyorum.
+            Aydınlatma metnini okudum; sağlık verilerimin bu metinde belirtilen amaçlarla işlenmesine açık rıza
+            veriyorum.
           </label>
         </div>
+
+        <dialog ref={kvkkRef} className="kvkk-dialog" aria-labelledby="kvkk-title" onClose={() => setKvkkOpen(false)}>
+          <div className="kvkk-dialog-head">
+            <h2 id="kvkk-title">KVKK Aydınlatma Metni</h2>
+            <button type="button" className="btn btn-light btn-small" onClick={() => kvkkRef.current?.close()}>
+              Kapat
+            </button>
+          </div>
+          <div className="kvkk-dialog-body">{kvkkOpen && <KvkkText headingLevel={3} />}</div>
+          <div className="kvkk-dialog-foot">
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                set('kvkk_consent', true)
+                kvkkRef.current?.close()
+              }}
+            >
+              Okudum, onaylıyorum
+            </button>
+            <button type="button" className="btn btn-light" onClick={() => kvkkRef.current?.close()}>
+              Kapat
+            </button>
+          </div>
+        </dialog>
 
         {error && (
           <p className="alert alert-error" role="alert">
