@@ -189,7 +189,9 @@ def test_only_doctor_can_change_rule_status(client, auth_header, doctor, who):
     other = auth_header(SEED_USERS[who])
     assert client.post(f"/api/rules/{rule_id}/validate", json={"source_reference": "Test"},
                        headers=other).status_code == 403
-    assert client.post(f"/api/rules/{rule_id}/retire", headers=other).status_code == 403
+    # BR-26 / FR-27: yönetici kuralı devre dışı bırakabilir; hasta ve bakıcı bırakamaz.
+    expected = 200 if who == "yonetici" else 403
+    assert client.post(f"/api/rules/{rule_id}/retire", headers=other).status_code == expected
 
 
 def test_unassigned_doctor_cannot_manage_patient_rule(client, db, auth_header, doctor):

@@ -2,6 +2,7 @@
 
 Seed durumu:
 - patient 1   = hasta@demo.local (user 3)
+- hasta        = kendi sonucunu girebilir (doktor yorumu hariç) ve görebilir
 - doktor       = user 2, patient 1'e ATANMIŞ (DOCTOR) -> girebilir ve görebilir
 - bakici       = user 4, CAREGIVER; can_view_labs = 0 -> laboratuvarı GÖREMEZ
 - doktor2      = user 5, atanmamış -> göremez/giremez
@@ -49,7 +50,9 @@ def test_assigned_doctor_can_create(client, db, auth_header):
     assert logged == 1
 
 
-def test_patient_cannot_create(client, auth_header):
+def test_patient_can_create_own_without_doctor_comment(client, auth_header):
+    # FR-38 / BR-26: hasta kendi sonucunu girer; doktor yorumunu yalnızca atanmış doktor yazar.
+    assert _post(client, auth_header(SEED_USERS["hasta"]), _lab(doctor_comment=None)).status_code == 201
     assert _post(client, auth_header(SEED_USERS["hasta"])).status_code == 403
 
 

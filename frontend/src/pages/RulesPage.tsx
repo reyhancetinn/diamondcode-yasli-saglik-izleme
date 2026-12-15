@@ -5,11 +5,15 @@ import {
 } from '../api/client'
 import { RULE_STATUS_LABEL, SEVERITY_LABEL, formatTime } from '../api/alertLabels'
 import { READING_LABELS, READING_ORDER } from '../api/readingTypes'
+import { useAuth } from '../auth/AuthContext'
 
 // D4: Kural yönetimi ekranı (FR-27, BR-13). Yalnızca doktor.
 // Yeni kural her zaman TASLAK açılır. Sıra: Taslak -> Klinik onay (kaynak zorunlu) -> Aktif.
 // Yalnızca AKTİF kural uyarı üretir. Aşama kontrolü backend'dedir; ekran yalnızca
 // o anda yapılabilecek işlemin butonunu gösterir.
+// Sürümleme (FR-27, BR-16): aktif kural düzenlenmez; "Değiştir" yeni bir taslak sürüm açar.
+// Yeni sürüm aktifleşince eski sürüm otomatik olarak kullanımdan kalkar.
+// Yönetici (FR-27, BR-26 "O, devre dışı bırakma"): kuralları görür ve yalnızca devre dışı bırakır.
 
 const OPERATORS = ['>=', '>', '<=', '<'] as const
 const OPERATOR_TEXT: Record<string, string> = { '>=': '≥', '>': '>', '<=': '≤', '<': '<' }
@@ -27,6 +31,8 @@ function describe(rule: AlertRule): string {
 }
 
 export default function RulesPage() {
+  const { user } = useAuth()
+  const isAdmin = user?.role === 'YONETICI'
   const [rules, setRules] = useState<AlertRule[] | null>(null)
   const [patients, setPatients] = useState<AccessiblePatient[]>([])
   const [statusFilter, setStatusFilter] = useState<RuleApproval | 'ALL'>('ALL')
@@ -38,6 +44,61 @@ export default function RulesPage() {
   const [validatingId, setValidatingId] = useState<number | null>(null)
   const [source, setSource] = useState('')
   const [sourceError, setSourceError] = useState<string | null>(null)
+
+  // yeni sürüm formu
+  const [versioningId, setVersioningId] = useState<number | null>(null)
+  const [vOperator, setVOperator] = useState('>=')
+  const [vValue, setVValue] = useState('')
+  const [vN, setVN] = useState('3')
+  const [vDirection, setVDirection] = useState('increasing')
+  const [vSeverity, setVSeverity] = useState<AlertSeverity>('WARNING')
+  const [vError, setVError] = useState<string | null>(null)
+
+  function openVersion(rule: AlertRule) {
+    const p = rule.condition_params as Record<string, string | number>
+    setVersioningId(rule.rule_id)
+    setValidatingId(null)
+    setVOperator(String(p.operator ?? '>='))
+    setVValue(p.value != null ? String(p.value) : '')
+    setVN(p.n != null ? String(p.n) : '3')
+    setVDirection(String(p.direction ?? 'increasing'))
+    setVSeverity(rule.severity)
+    setVError(null)
+  }
+
+  async function submitVersion(e: FormEvent, rule: AlertRule) {
+    e.preventDefault()
+    const old = rule.condition_params as Record<string, unknown>
+    let params: Record<string, unknown>
+    if (rule.rule_kind === 'THRESHOLD') {
+      const v = Number(vValue.replace(',', '.'))
+      if (!vValue.trim() || Number.isNaN(v)) return setVError('Eşik değeri sayı olmalıdır.')
+      params = { operator: vOperator, value: v }
+    } else {
+      const k = Number(vN)
+      if (!Number.isInteger(k) || k < 2 || k > 10) return setVError('Ölçüm sayısı 2 ile 10 arasında olmalıdır.')
+      params = { n: k, direction: vDirection }
+    }
+    if (old.field) params.field = old.field
+    setBusyId(rule.rule_id)
+    setError(null)
+    setNotice(null)
+    try {
+      const created = await apiPost<AlertRule>(`/rules/${rule.rule_id}/versions`, {
+        condition_params: params,
+        severity: vSeverity,
+      })
+      setVersioningId(null)
+      setNotice(
+        `Sürüm ${created.version} taslak olarak oluşturuldu. Klinik onay verip aktifleştirdiğinizde eski sürüm kullanımdan kalkar.`,
+      )
+      load()
+    } catch (err) {
+      setVError(err instanceof ApiError ? err.message : 'Yeni sürüm oluşturulamadı.')
+    } finally {
+      setBusyId(null)
+    }
+  }
 
   // yeni kural formu
   const [showForm, setShowForm] = useState(false)
@@ -86,7 +147,9 @@ export default function RulesPage() {
     setNotice(null)
     try {
       const updated = await apiPost<AlertRule>(`/rules/${rule.rule_id}/${action}`, body)
-      replaceRule(updated)
+      // Aktifleştirme eski sürümü de değiştirebilir (RETIRED); listeyi yeniden yükle.
+      if (action === 'activate') load()
+      else replaceRule(updated)
       setNotice(
         action === 'validate'
           ? 'Kural klinik olarak onaylandı. Uyarı üretmesi için “Aktifleştir” butonuna basın.'
@@ -157,7 +220,7 @@ export default function RulesPage() {
     <section>
       <div className="dash-head">
         <h1>Uyarı kuralları</h1>
-        {!showForm && (
+        {!showForm && !isAdmin && (
           <button type="button" className="btn btn-primary" onClick={() => { setShowForm(true); setFormErrors({}) }}>
             + Yeni kural
           </button>
@@ -166,6 +229,7 @@ export default function RulesPage() {
       <p className="muted">
         Kural sırası: <strong>Taslak</strong> → <strong>Klinik onay</strong> (kaynak zorunlu) → <strong>Aktif</strong>.
         Yalnızca aktif kurallar uyarı üretir.
+        {isAdmin && ' Yönetici olarak kuralları görebilir ve gerekirse devre dışı bırakabilirsiniz; kural yazma ve onaylama doktordadır.'}
       </p>
 
       {showForm && (
@@ -280,7 +344,9 @@ export default function RulesPage() {
               <span className={`badge rule-badge-${r.approval_status.toLowerCase()}`}>{RULE_STATUS_LABEL[r.approval_status]}</span>
               <span className={`badge sev-badge-${r.severity.toLowerCase()}`}>{SEVERITY_LABEL[r.severity]}</span>
             </div>
-            <h3>{r.name}</h3>
+            <h3>
+              {r.name} <span className="hint">· Sürüm {r.version}</span>
+            </h3>
             <p className="rule-condition">{describe(r)}</p>
             <p className="hint">{patientName(r.patient_id)}</p>
             <p className="hint">Yazan: {r.created_by_name} · {formatTime(r.created_at)}</p>
@@ -288,7 +354,64 @@ export default function RulesPage() {
               <p className="hint">Onaylayan: {r.approved_by_name} · {formatTime(r.approved_at)}<br />Kaynak: {r.source_reference}</p>
             )}
 
-            {validatingId === r.rule_id ? (
+            {versioningId === r.rule_id ? (
+              <form className="close-form" onSubmit={(e) => submitVersion(e, r)} noValidate>
+                <p className="hint" style={{ marginTop: 0 }}>
+                  Yeni sürüm (sürüm {r.version + 1}) taslak olarak açılır; onaylanana kadar bu sürüm çalışmaya devam eder.
+                </p>
+                {r.rule_kind === 'THRESHOLD' ? (
+                  <div className="radio-group">
+                    <label>
+                      Koşul
+                      <select value={vOperator} onChange={(e) => setVOperator(e.target.value)}>
+                        {OPERATORS.map((o) => (
+                          <option key={o} value={o}>
+                            {OPERATOR_TEXT[o]}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      Eşik değeri
+                      <input inputMode="decimal" value={vValue} onChange={(e) => setVValue(e.target.value)} />
+                    </label>
+                  </div>
+                ) : (
+                  <div className="radio-group">
+                    <label>
+                      Art arda ölçüm sayısı
+                      <input type="number" min={2} max={10} value={vN} onChange={(e) => setVN(e.target.value)} />
+                    </label>
+                    <label>
+                      Yön
+                      <select value={vDirection} onChange={(e) => setVDirection(e.target.value)}>
+                        <option value="increasing">Artış</option>
+                        <option value="decreasing">Düşüş</option>
+                      </select>
+                    </label>
+                  </div>
+                )}
+                <label>
+                  Önem derecesi
+                  <select value={vSeverity} onChange={(e) => setVSeverity(e.target.value as AlertSeverity)}>
+                    {(['INFO', 'WARNING', 'URGENT'] as const).map((sv) => (
+                      <option key={sv} value={sv}>
+                        {SEVERITY_LABEL[sv]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {vError && <p className="field-error">{vError}</p>}
+                <div className="card-actions">
+                  <button type="submit" className="btn btn-primary btn-small" disabled={busyId === r.rule_id}>
+                    Yeni sürümü oluştur
+                  </button>
+                  <button type="button" className="btn btn-light btn-small" onClick={() => setVersioningId(null)}>
+                    Vazgeç
+                  </button>
+                </div>
+              </form>
+            ) : validatingId === r.rule_id ? (
               <form className="close-form" onSubmit={(e) => submitValidate(e, r)} noValidate>
                 <label htmlFor={`src-${r.rule_id}`}>Klinik kaynak (zorunlu)</label>
                 <input id={`src-${r.rule_id}`} value={source} maxLength={300}
@@ -302,22 +425,28 @@ export default function RulesPage() {
               </form>
             ) : (
               <div className="card-actions">
-                {r.approval_status === 'DRAFT' && (
+                {!isAdmin && r.approval_status === 'DRAFT' && (
                   <button type="button" className="btn btn-primary btn-small" disabled={busyId === r.rule_id}
                     onClick={() => { setValidatingId(r.rule_id); setSource(''); setSourceError(null) }}>
                     Klinik onay ver
                   </button>
                 )}
-                {r.approval_status === 'CLINICALLY_VALIDATED' && (
+                {!isAdmin && r.approval_status === 'CLINICALLY_VALIDATED' && (
                   <button type="button" className="btn btn-primary btn-small" disabled={busyId === r.rule_id}
                     onClick={() => change(r, 'activate')}>
                     Aktifleştir
                   </button>
                 )}
+                {!isAdmin && r.approval_status === 'ACTIVE' && (
+                  <button type="button" className="btn btn-light btn-small" disabled={busyId === r.rule_id}
+                    onClick={() => openVersion(r)}>
+                    Değiştir (yeni sürüm)
+                  </button>
+                )}
                 {r.approval_status !== 'RETIRED' && (
                   <button type="button" className="btn btn-danger btn-small" disabled={busyId === r.rule_id}
                     onClick={() => change(r, 'retire')}>
-                    Kullanımdan kaldır
+                    {isAdmin ? 'Devre dışı bırak' : 'Kullanımdan kaldır'}
                   </button>
                 )}
               </div>

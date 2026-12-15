@@ -9,7 +9,7 @@ Kurallar:
 - Altı tür: GLUCOSE, BP, HEART_RATE, SPO2, TEMPERATURE, WEIGHT.
 - Kan şekeri mmol/L girilirse mg/dL'ye çevrilir (× 18,016) ve mg/dL saklanır (FR-16).
 - Mantıksız değerler reddedilir (ör. SpO2 = 120) -> 422.
-- Ekleme: hasta kendine, ölçüm girme izinli bakıcı, atanmış doktor (yetki patient_access'te).
+- Ekleme: hasta kendine ve ölçüm girme izinli bakıcı (FR-13, BR-26). Doktor ölçüm girmez.
 - Ekledikten sonra kural motoru çalışır (evaluate_reading) ve ölçümle birlikte tek
   işlemde commit edilir; üretilen uyarılar yanıtta döner (demoda "uyarı oluştu" anı).
 - Listeleme: hasta kendi, atanmış doktor, ölçüm görme izinli bakıcı.
@@ -18,11 +18,11 @@ Kurallar:
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import bindparam, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -35,7 +35,9 @@ from app.services.rule_engine import evaluate_reading
 
 router = APIRouter(tags=["readings"])
 
-MMOL_TO_MGDL = Decimal("18.016")  # FR-16: kan şekeri mmol/L -> mg/dL
+MMOL_TO_MGDL = Decimal("18.016")  # FR-15: kan şekeri mmol/L -> mg/dL
+CONFIRM_AGE_DAYS = 7       # BR-06: bundan eski manuel ölçüm açık onay ister
+MAX_MANUAL_AGE_DAYS = 30   # BR-06: bundan eski ölçüm elle girilemez
 
 # Tür bazlı giriş kuralları. Sınırlar KLİNİK DEĞİL, yalnızca mantık denetimidir:
 # fizyolojik olarak imkânsız/yanlış girişleri eler (eşikler doktor kuralından gelir).
@@ -63,10 +65,20 @@ class ReadingCreate(BaseModel):
     unit: str
     measured_at: datetime | None = None   # verilmezse "şimdi" (UTC)
     context_tag: str | None = Field(default=None, max_length=30)  # açlık/tokluk (ops.)
+    # BR-06: 7 günden eski ölçüm zamanı için kullanıcının açık onayı gerekir.
+    confirm_old_date: bool = False
 
 
 class VoidRequest(BaseModel):
     reason: str = Field(min_length=1, max_length=200)
+
+    @field_validator("reason")
+    @classmethod
+    def _not_blank(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("İptal gerekçesi boş olamaz.")
+        return v
 
 
 class AlertBrief(BaseModel):
@@ -85,6 +97,7 @@ class ReadingCreated(BaseModel):
     unit: str
     measured_at: datetime
     status: str
+    bmi: float | None = None              # FR-21: yalnızca kilo ölçümünde, türetilir
     triggered_alerts: list[AlertBrief]
 
 
@@ -102,6 +115,12 @@ class ReadingOut(BaseModel):
     void_reason: str | None
     entered_by_user_id: int
     entered_by_name: str
+    # Türetilmiş değerler (saklanmaz). Aynı türün bir önceki GEÇERLİ ölçümüyle karşılaştırılır.
+    diff: float | None = None              # FR-22: mutlak fark (tansiyonda büyük tansiyon)
+    diff_secondary: float | None = None    # FR-22: tansiyonda küçük tansiyon farkı
+    diff_pct: float | None = None          # FR-22: yüzde değişim
+    rate_per_hour: float | None = None     # FR-23: birim/saat
+    bmi: float | None = None               # FR-21: kilo ölçümlerinde, profildeki güncel boyla
 
 
 # ----------------------------------------------------------------- yardımcılar
@@ -151,6 +170,34 @@ def _normalize(body: ReadingCreate) -> tuple[Decimal, Decimal | None, str]:
     return primary, secondary, spec["store_unit"]
 
 
+def bmi_value(weight_kg: float, height_cm: float | None) -> float | None:
+    """FR-21: BMI = kg / m². Saklanmaz; her gösterimde güncel boyla yeniden hesaplanır."""
+    if not height_cm:
+        return None
+    m = float(height_cm) / 100
+    return round(float(weight_kg) / (m * m), 1)
+
+
+def compare(prev: dict | None, cur: dict) -> dict:
+    """FR-22/FR-23: önceki geçerli ölçüme göre fark, yüzde değişim ve saatlik değişim hızı."""
+    if prev is None:
+        return {"diff": None, "diff_secondary": None, "diff_pct": None, "rate_per_hour": None}
+    p, c = float(prev["value_primary"]), float(cur["value_primary"])
+    diff = round(c - p, 2)
+    pct = round(diff / p * 100, 1) if p else None
+    hours = (cur["measured_at"] - prev["measured_at"]).total_seconds() / 3600
+    rate = round(diff / hours, 2) if hours > 0 else None
+    d2 = None
+    if cur.get("value_secondary") is not None and prev.get("value_secondary") is not None:
+        d2 = round(float(cur["value_secondary"]) - float(prev["value_secondary"]), 2)
+    return {"diff": diff, "diff_secondary": d2, "diff_pct": pct, "rate_per_hour": rate}
+
+
+def _patient_height(db: Session, patient_id: int) -> float | None:
+    h = db.execute(text("SELECT height_cm FROM Patients WHERE patient_id = :p"), {"p": patient_id}).scalar()
+    return float(h) if h is not None else None
+
+
 def _require(access: PatientAccess | None) -> PatientAccess:
     if access is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Hasta bulunamadı.")
@@ -185,8 +232,17 @@ def create_reading(
     measured_at = _to_utc_naive(body.measured_at)
     # Ölçüm zamanı gelecekte olamaz (laboratuvardaki collected_at kontrolüyle tutarlı).
     # Saat farkları için küçük bir tolerans bırakılır.
-    if measured_at > datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(minutes=5):
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    if measured_at > now + timedelta(minutes=5):
         raise _invalid("Ölçüm zamanı gelecekte olamaz.")
+    # BR-06 / FR-16: 30 günden eski ölçüm elle girilemez (yalnızca cihaz içe aktarması,
+    # sonraki aşama); 7 günden eski ölçüm için kullanıcı tarihi açıkça onaylamalıdır.
+    if measured_at < now - timedelta(days=MAX_MANUAL_AGE_DAYS):
+        raise _invalid(f"{MAX_MANUAL_AGE_DAYS} günden eski ölçüm elle girilemez.")
+    if measured_at < now - timedelta(days=CONFIRM_AGE_DAYS) and not body.confirm_old_date:
+        raise _invalid(
+            f"Ölçüm zamanı {CONFIRM_AGE_DAYS} günden eski. Tarih doğruysa onay kutusunu işaretleyip tekrar kaydedin."
+        )
 
     try:
         result = db.execute(
@@ -236,8 +292,19 @@ def create_reading(
     return ReadingCreated(
         reading_id=reading_id, patient_id=patient_id, reading_type=body.reading_type,
         value_primary=float(primary), value_secondary=(float(secondary) if secondary is not None else None),
-        unit=store_unit, measured_at=measured_at, status="ACTIVE", triggered_alerts=alerts,
+        unit=store_unit, measured_at=measured_at, status="ACTIVE",
+        bmi=(bmi_value(float(primary), _patient_height(db, patient_id)) if body.reading_type == "WEIGHT" else None),
+        triggered_alerts=alerts,
     )
+
+
+_LIST_SELECT = """
+    SELECT hr.reading_id, hr.patient_id, hr.reading_type, hr.value_primary, hr.value_secondary,
+           hr.unit, hr.measured_at, hr.source, hr.context_tag, hr.status, hr.void_reason,
+           hr.entered_by_user_id, u.full_name AS entered_by_name
+    FROM HealthReadings hr
+    JOIN Users u ON u.user_id = hr.entered_by_user_id
+"""
 
 
 @router.get("/patients/{patient_id}/readings", response_model=list[ReadingOut])
@@ -247,27 +314,70 @@ def list_readings(
     user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
     days: int = Query(default=7, ge=1, le=3650),
+    date_from: date | None = Query(default=None, alias="from"),
+    date_to: date | None = Query(default=None, alias="to"),
+    reading_type: str | None = Query(default=None),
 ):
+    """FR-45: 7/30/90 gün (days) veya özel aralık (from/to, YYYY-AA-GG) için geçmiş.
+
+    İsteğe bağlı `reading_type` ile yalnızca bir türün ölçümleri döner.
+
+    Her satırda FR-22/FR-23 fark, yüzde ve hız değerleri; kiloda FR-21 BMI bulunur.
+    İptal edilen (VOIDED) kayıtlar listede görünür ama karşılaştırmaya katılmaz (FR-20).
+    """
     access = _require(get_access(db, patient_id, user.user_id))
     if not access.can_view_readings:
         raise _deny(db, request, user, patient_id, "ölçüm görüntüleme")
 
-    since = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=days)
-    rows = db.execute(
-        text(
-            """
-            SELECT hr.reading_id, hr.patient_id, hr.reading_type, hr.value_primary, hr.value_secondary,
-                   hr.unit, hr.measured_at, hr.source, hr.context_tag, hr.status, hr.void_reason,
-                   hr.entered_by_user_id, u.full_name AS entered_by_name
-            FROM HealthReadings hr
-            JOIN Users u ON u.user_id = hr.entered_by_user_id
-            WHERE hr.patient_id = :pid AND hr.measured_at >= :since
-            ORDER BY hr.measured_at DESC, hr.reading_id DESC
-            """
-        ),
-        {"pid": patient_id, "since": since},
-    ).mappings().all()
-    return [ReadingOut(**r) for r in rows]
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    if date_from or date_to:
+        start = datetime.combine(date_from, time.min) if date_from else now - timedelta(days=3650)
+        end = datetime.combine(date_to, time.max) if date_to else now + timedelta(days=1)
+        if start > end:
+            raise _invalid("Başlangıç tarihi bitiş tarihinden sonra olamaz.")
+    else:
+        start, end = now - timedelta(days=days), now + timedelta(days=1)
+
+    if reading_type is not None and reading_type not in READING_TYPES:
+        raise _invalid(f"Geçersiz ölçüm türü. Beklenen: {', '.join(READING_TYPES)}.")
+    # Ekran türleri tek tek gösterdiği için tür filtresi verilebilir (yalnızca o tür çekilir).
+    type_filter = " AND hr.reading_type = :rt" if reading_type else ""
+    rows = [
+        dict(r)
+        for r in db.execute(
+            text(
+                _LIST_SELECT
+                + " WHERE hr.patient_id = :pid AND hr.measured_at >= :start AND hr.measured_at <= :end"
+                + type_filter
+                + " ORDER BY hr.measured_at ASC, hr.reading_id ASC"
+            ),
+            {"pid": patient_id, "start": start, "end": end, "rt": reading_type},
+        ).mappings().all()
+    ]
+
+    # Dönemin ilk ölçümü de karşılaştırılabilsin diye her türün dönem öncesi son geçerli ölçümü.
+    # Her tür için tek satırlık indeks taraması (idx_hr_patient_type_time, geriye doğru).
+    prev_by_type: dict[str, dict] = {}
+    prev_sql = " UNION ALL ".join(
+        f"""(SELECT reading_type, value_primary, value_secondary, measured_at FROM HealthReadings
+             WHERE patient_id = :pid AND reading_type = '{t}' AND status = 'ACTIVE' AND measured_at < :start
+             ORDER BY measured_at DESC LIMIT 1)"""
+        for t in (READING_TYPES if reading_type is None else (reading_type,))
+    )
+    for r in db.execute(text(prev_sql), {"pid": patient_id, "start": start}).mappings().all():
+        prev_by_type[r["reading_type"]] = dict(r)
+
+    height = _patient_height(db, patient_id)
+    out: list[ReadingOut] = []
+    for r in rows:
+        extra = {"diff": None, "diff_secondary": None, "diff_pct": None, "rate_per_hour": None}
+        if r["status"] == "ACTIVE":
+            extra = compare(prev_by_type.get(r["reading_type"]), r)
+            prev_by_type[r["reading_type"]] = r
+        bmi = bmi_value(float(r["value_primary"]), height) if r["reading_type"] == "WEIGHT" else None
+        out.append(ReadingOut(**r, **extra, bmi=bmi))
+    out.reverse()  # en yeni önce (ekranların beklediği sıra)
+    return out
 
 
 @router.post("/readings/{reading_id}/void", response_model=ReadingOut)

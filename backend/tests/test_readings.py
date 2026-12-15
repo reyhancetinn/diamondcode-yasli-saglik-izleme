@@ -7,15 +7,20 @@ Seed (db/seed.sql) durumu:
 - doktor2     = user 5, HİÇBİR hastaya atanmamış
 - Seed'deki kurallar DRAFT'tır; uyarı testleri kendi ACTIVE kuralını kurar.
 """
+from datetime import datetime, timedelta, timezone
+
 from sqlalchemy import text
 
 from tests.conftest import SEED_USERS
 
 PATIENT = 1
+# Testler sabit bir tarihe bağlı kalmasın: ölçümler iki gün öncesine girilir
+# (BR-06: 7 günden eskisi onay ister, 30 günden eskisi reddedilir).
+DAY = (datetime.now(timezone.utc) - timedelta(days=2)).strftime("%Y-%m-%d")
 UNASSIGNED_DOCTOR = (5, "DOKTOR")  # doktor2@demo.local — atanmamış
 
 
-def _glucose(value, unit="mg/dL", measured_at="2026-12-08 07:30:00"):
+def _glucose(value, unit="mg/dL", measured_at=f"{DAY} 07:30:00"):
     return {"reading_type": "GLUCOSE", "value_primary": value, "unit": unit, "measured_at": measured_at}
 
 
@@ -30,13 +35,15 @@ def test_patient_can_add_own_reading(client, auth_header):
     assert r.json()["unit"] == "mg/dL" and r.json()["value_primary"] == 120.0
 
 
-def test_assigned_doctor_can_add_reading(client, auth_header):
-    r = _post(client, auth_header(SEED_USERS["doktor"]), _glucose(130, measured_at="2026-12-08 09:00:00"))
-    assert r.status_code == 201, r.text
+def test_assigned_doctor_cannot_add_reading(client, auth_header):
+    # BR-26: doktor ölçümleri okur ve gerekçeyle iptal eder ama EKLEYEMEZ (FR-13 aktörleri
+    # hasta ve izinli bakıcıdır).
+    r = _post(client, auth_header(SEED_USERS["doktor"]), _glucose(130, measured_at=f"{DAY} 09:00:00"))
+    assert r.status_code == 403
 
 
 def test_caregiver_with_permission_can_add(client, auth_header):
-    r = _post(client, auth_header(SEED_USERS["bakici"]), _glucose(125, measured_at="2026-12-08 10:00:00"))
+    r = _post(client, auth_header(SEED_USERS["bakici"]), _glucose(125, measured_at=f"{DAY} 10:00:00"))
     assert r.status_code == 201, r.text
 
 
@@ -70,29 +77,29 @@ def test_unknown_patient_is_404(client, auth_header):
 
 # --------------------------------------------------------------- geçersiz veri
 def test_spo2_above_100_is_rejected(client, auth_header):
-    body = {"reading_type": "SPO2", "value_primary": 120, "unit": "%", "measured_at": "2026-12-08 11:00:00"}
+    body = {"reading_type": "SPO2", "value_primary": 120, "unit": "%", "measured_at": f"{DAY} 11:00:00"}
     assert _post(client, auth_header(SEED_USERS["hasta"]), body).status_code == 422
 
 
 def test_bp_requires_diastolic(client, auth_header):
-    body = {"reading_type": "BP", "value_primary": 130, "unit": "mmHg", "measured_at": "2026-12-08 12:00:00"}
+    body = {"reading_type": "BP", "value_primary": 130, "unit": "mmHg", "measured_at": f"{DAY} 12:00:00"}
     assert _post(client, auth_header(SEED_USERS["hasta"]), body).status_code == 422
 
 
 def test_bp_systolic_must_exceed_diastolic(client, auth_header):
     body = {"reading_type": "BP", "value_primary": 80, "value_secondary": 120, "unit": "mmHg",
-            "measured_at": "2026-12-08 12:30:00"}
+            "measured_at": f"{DAY} 12:30:00"}
     assert _post(client, auth_header(SEED_USERS["hasta"]), body).status_code == 422
 
 
 def test_non_bp_rejects_secondary_value(client, auth_header):
     body = {"reading_type": "GLUCOSE", "value_primary": 120, "value_secondary": 80, "unit": "mg/dL",
-            "measured_at": "2026-12-08 13:00:00"}
+            "measured_at": f"{DAY} 13:00:00"}
     assert _post(client, auth_header(SEED_USERS["hasta"]), body).status_code == 422
 
 
 def test_wrong_unit_is_rejected(client, auth_header):
-    body = {"reading_type": "SPO2", "value_primary": 98, "unit": "mg/dL", "measured_at": "2026-12-08 13:30:00"}
+    body = {"reading_type": "SPO2", "value_primary": 98, "unit": "mg/dL", "measured_at": f"{DAY} 13:30:00"}
     assert _post(client, auth_header(SEED_USERS["hasta"]), body).status_code == 422
 
 
@@ -110,7 +117,7 @@ def test_now_measured_at_is_accepted(client, auth_header):
 
 def test_valid_bp_is_accepted(client, auth_header):
     body = {"reading_type": "BP", "value_primary": 130, "value_secondary": 85, "unit": "mmHg",
-            "measured_at": "2026-12-08 14:00:00"}
+            "measured_at": f"{DAY} 14:00:00"}
     r = _post(client, auth_header(SEED_USERS["hasta"]), body)
     assert r.status_code == 201 and r.json()["value_secondary"] == 85.0
 
@@ -118,7 +125,7 @@ def test_valid_bp_is_accepted(client, auth_header):
 # --------------------------------------------------------------- mmol dönüşümü
 def test_glucose_mmol_is_converted_to_mgdl(client, db, auth_header):
     # 10 mmol/L × 18,016 = 180,16 mg/dL
-    r = _post(client, auth_header(SEED_USERS["hasta"]), _glucose(10, unit="mmol/L", measured_at="2026-12-08 15:00:00"))
+    r = _post(client, auth_header(SEED_USERS["hasta"]), _glucose(10, unit="mmol/L", measured_at=f"{DAY} 15:00:00"))
     assert r.status_code == 201, r.text
     data = r.json()
     assert data["unit"] == "mg/dL"
@@ -140,7 +147,7 @@ def test_reading_triggers_active_threshold_alert(client, db, auth_header):
         """
     ))
     db.commit()
-    r = _post(client, auth_header(SEED_USERS["hasta"]), _glucose(260, measured_at="2026-12-08 16:00:00"))
+    r = _post(client, auth_header(SEED_USERS["hasta"]), _glucose(260, measured_at=f"{DAY} 16:00:00"))
     assert r.status_code == 201, r.text
     alerts = r.json()["triggered_alerts"]
     assert len(alerts) == 1 and alerts[0]["severity"] == "WARNING"
@@ -156,7 +163,7 @@ def test_normal_reading_triggers_no_alert(client, db, auth_header):
         """
     ))
     db.commit()
-    r = _post(client, auth_header(SEED_USERS["hasta"]), _glucose(120, measured_at="2026-12-08 16:30:00"))
+    r = _post(client, auth_header(SEED_USERS["hasta"]), _glucose(120, measured_at=f"{DAY} 16:30:00"))
     assert r.status_code == 201 and r.json()["triggered_alerts"] == []
 
 
@@ -187,7 +194,7 @@ def test_caregiver_without_view_cannot_list(client, db, auth_header):
 
 # --------------------------------------------------------------- iptal
 def test_patient_can_void_with_reason(client, db, auth_header):
-    created = _post(client, auth_header(SEED_USERS["hasta"]), _glucose(140, measured_at="2026-12-08 17:00:00")).json()
+    created = _post(client, auth_header(SEED_USERS["hasta"]), _glucose(140, measured_at=f"{DAY} 17:00:00")).json()
     rid = created["reading_id"]
     r = client.post(f"/api/readings/{rid}/void", headers=auth_header(SEED_USERS["hasta"]),
                     json={"reason": "yanlış girildi"})
@@ -198,7 +205,7 @@ def test_patient_can_void_with_reason(client, db, auth_header):
 
 
 def test_void_without_reason_is_rejected(client, auth_header):
-    created = _post(client, auth_header(SEED_USERS["hasta"]), _glucose(141, measured_at="2026-12-08 17:30:00")).json()
+    created = _post(client, auth_header(SEED_USERS["hasta"]), _glucose(141, measured_at=f"{DAY} 17:30:00")).json()
     rid = created["reading_id"]
     assert client.post(f"/api/readings/{rid}/void", headers=auth_header(SEED_USERS["hasta"]),
                        json={"reason": ""}).status_code == 422
@@ -207,7 +214,7 @@ def test_void_without_reason_is_rejected(client, auth_header):
 
 
 def test_caregiver_cannot_void(client, auth_header):
-    created = _post(client, auth_header(SEED_USERS["hasta"]), _glucose(142, measured_at="2026-12-08 18:00:00")).json()
+    created = _post(client, auth_header(SEED_USERS["hasta"]), _glucose(142, measured_at=f"{DAY} 18:00:00")).json()
     rid = created["reading_id"]
     r = client.post(f"/api/readings/{rid}/void", headers=auth_header(SEED_USERS["bakici"]),
                     json={"reason": "deneme"})
@@ -215,7 +222,7 @@ def test_caregiver_cannot_void(client, auth_header):
 
 
 def test_assigned_doctor_can_void(client, auth_header):
-    created = _post(client, auth_header(SEED_USERS["hasta"]), _glucose(143, measured_at="2026-12-08 18:30:00")).json()
+    created = _post(client, auth_header(SEED_USERS["hasta"]), _glucose(143, measured_at=f"{DAY} 18:30:00")).json()
     rid = created["reading_id"]
     r = client.post(f"/api/readings/{rid}/void", headers=auth_header(SEED_USERS["doktor"]),
                     json={"reason": "cihaz hatası"})
@@ -223,7 +230,7 @@ def test_assigned_doctor_can_void(client, auth_header):
 
 
 def test_double_void_is_conflict(client, auth_header):
-    created = _post(client, auth_header(SEED_USERS["hasta"]), _glucose(144, measured_at="2026-12-08 19:00:00")).json()
+    created = _post(client, auth_header(SEED_USERS["hasta"]), _glucose(144, measured_at=f"{DAY} 19:00:00")).json()
     rid = created["reading_id"]
     h = auth_header(SEED_USERS["hasta"])
     assert client.post(f"/api/readings/{rid}/void", headers=h, json={"reason": "a"}).status_code == 200

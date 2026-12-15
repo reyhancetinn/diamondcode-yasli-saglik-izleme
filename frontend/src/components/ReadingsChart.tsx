@@ -1,6 +1,6 @@
 import type { Reading } from '../api/client'
 
-// Son N günün ölçümlerini çizgi grafikte gösterir (kütüphanesiz SVG).
+// Son N günün (veya verilen tarih aralığının, FR-45) ölçümlerini çizgi grafikte gösterir (kütüphanesiz SVG).
 // Tansiyonda iki çizgi vardır (büyük ve küçük tansiyon). İptal edilen (VOIDED) ölçümler çizilmez.
 
 type Series = { name: string; color: string; points: { t: number; v: number }[] }
@@ -38,22 +38,27 @@ export default function ReadingsChart({
   unit,
   isBp = false,
   label,
+  range,
 }: {
   readings: Reading[]
   days?: number
   unit: string
   isBp?: boolean
   label: string
+  /** Özel aralık (ms). Verilirse `days` yerine kullanılır. */
+  range?: { start: number; end: number }
 }) {
   const series = buildSeries(readings, isBp)
   const all = series.flatMap((s) => s.points)
 
+  const periodText = range ? 'Seçilen dönemde' : `Son ${days} günde`
   if (all.length === 0) {
-    return <p className="alert alert-ok">Son {days} günde bu türde ölçüm yok.</p>
+    return <p className="alert alert-ok">{periodText} bu türde ölçüm yok.</p>
   }
 
-  const end = Date.now()
-  const start = end - days * DAY
+  const end = range ? range.end : Date.now()
+  const start = range ? range.start : end - days * DAY
+  const spanDays = Math.max(1, Math.round((end - start) / DAY))
   const vals = all.map((p) => p.v)
   let min = Math.min(...vals)
   let max = Math.max(...vals)
@@ -69,10 +74,12 @@ export default function ReadingsChart({
   const y = (v: number) => PAD.top + (1 - (v - min) / (max - min)) * (H - PAD.top - PAD.bottom)
 
   const yTicks = [0, 1, 2, 3].map((i) => min + ((max - min) * i) / 3)
-  const xTicks = Array.from({ length: days + 1 }, (_, i) => start + i * DAY)
+  // En fazla 8 tarih etiketi: 90 günlük görünümde etiketler üst üste binmez.
+  const tickCount = Math.min(spanDays, 7)
+  const xTicks = Array.from({ length: tickCount + 1 }, (_, i) => start + ((end - start) * i) / tickCount)
   const fmtVal = (v: number) => (Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1))
 
-  const summary = `${label}: son ${days} günde ${all.length / series.length} ölçüm. En düşük ${fmtVal(
+  const summary = `${label}: ${periodText.toLocaleLowerCase('tr-TR')} ${all.length / series.length} ölçüm. En düşük ${fmtVal(
     Math.min(...vals),
   )}, en yüksek ${fmtVal(Math.max(...vals))} ${unit}.`
 

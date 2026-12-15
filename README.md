@@ -51,11 +51,29 @@ docs/       Toplantı tutanakları, test raporları, CR kayıtları
    ```bash
    mysql -u root -p diamondcode < db/seed.sql
    ```
-5. Backend ve frontend çalıştırma adımları: _DC-01 ile eklenecek_
+   > Şema, AuditLogs için iki tetikleyici (trigger) oluşturur. MySQL'i `root` ile
+   > kullanıyorsanız ek ayar gerekmez. Yetkisi kısıtlı bir kullanıcıyla ikili günlük
+   > (binlog) açıkken hata alırsanız şemayı `root` ile yükleyin.
+5. Backend'i çalıştırın (Python 3.11+):
+   ```bash
+   cd backend
+   python -m venv .venv
+   # Windows: .venv\Scripts\activate    macOS/Linux: source .venv/bin/activate
+   pip install -r requirements.txt
+   uvicorn app.main:app --reload          # http://localhost:8000/api/health
+   ```
+6. Frontend'i çalıştırın (Node 20+), ayrı bir terminalde:
+   ```bash
+   cd frontend
+   npm install            # Windows PowerShell'de: npm.cmd install
+   npm run dev            # http://localhost:5173
+   ```
+   Vite, `/api` isteklerini backend'e (8000) yönlendirir.
+7. Testler (MySQL çalışırken, şema ve seed yüklüyken): `cd backend && python -m pytest -q`
 
 ## Demo hesapları (seed)
 
-Tümünün şifresi: **Demo1234!** _(seed'deki hash bu şifre için üretilmiştir)_
+Tümünün şifresi: **Demo1234!Demo** _(seed'deki hash bu şifre için üretilmiştir)_
 
 | Rol | E-posta |
 |---|---|
@@ -71,12 +89,31 @@ Tümünün şifresi: **Demo1234!** _(seed'deki hash bu şifre için üretilmişt
 
 - Zamanlar **UTC** saklanır, kullanıcıya Europe/Istanbul gösterilir.
 - `condition_params` ve `evidence_reading_ids` **JSON** alanlardır.
-- **AuditLogs salt-eklemedir:** üretimde uygulama DB kullanıcısına bu tabloda UPDATE/DELETE vermeyin (`db/schema.sql` sonundaki GRANT notuna bakın).
+- **AuditLogs salt-eklemedir (FR-53):** tablodaki tetikleyiciler her UPDATE/DELETE girişimini reddeder. Üretimde ayrıca uygulama DB kullanıcısına bu tabloda UPDATE/DELETE yetkisi verilmez.
+- **T.C. kimlik no** (isteğe bağlı) uygulama düzeyinde AES-256-GCM ile şifrelenir (NFR-03). Anahtar `.env`'deki `DATA_ENCRYPTION_KEY`'dir; boşsa geliştirme için `JWT_SECRET`'tan türetilir.
 - SRS'te öneri [Ö] olan PostgreSQL yerine **MySQL 8** kullanıldı; veri modeli aynen korundu.
 
 ### Demo akışı
 
 Seed'de kan şekeri `110 → 180` yüklüdür; tetikleyici `260` ölçümü ve örnek uyarı **bilinçli olarak eklenmedi**. Demoda `260`'ı canlı girip kural motorunun uyarıyı o an üretmesini gösterin (BR-18).
+
+## SRS'e göre güvenlik ve oturum davranışı
+
+| Konu | Davranış | SRS |
+|---|---|---|
+| Şifre | En az 12 karakter, harf ve rakam içerir; bcrypt ile saklanır | FR-04, NFR-02 |
+| Şifre sıfırlama | Bağlantı 30 dk geçerli ve tek kullanımlık. E-posta servisi sonraki aşamada olduğu için geliştirmede (`APP_ENV=development`) bağlantı ekranda ve backend konsolunda gösterilir | FR-04 |
+| Oturum | Hareketsizlik süresi: doktor/yönetici 15 dk, hasta/bakıcı 30 dk. Her işlemde süre yeniden başlar; dolunca giriş sayfasına yönlenir | FR-05 |
+| Hesap kilidi | 5 hatalı denemede 15 dk kilit | NFR-09 |
+| Hesap yönetimi | Yönetici hesabı askıya alır (açık oturumu hemen kapanır), yeniden etkinleştirir, rol değiştirir; kendi hesabına bu işlemleri yapamaz | FR-07 |
+| Kural devre dışı bırakma | Yönetici kuralları görür ve devre dışı bırakır; kural yazma ve onay doktordadır | FR-27, BR-26 |
+| Denetim kaydı | Giriş, kayıt, atama, ölçüm, iptal, kural, uyarı geçişleri, profil ve şifre işlemleri; salt ekleme | BR-31, FR-53 |
+
+### Bilinen sapmalar ve sonraki aşama
+
+Diamond Code ile Toplantı 1'de kararlaştırıldığı gibi şu modüller sonraki aşamaya bırakıldı: yapay zekâ asistanı, MFA (FR-03, NFR-08), cihazdan içe aktarma, e-posta bildirimi ve eskalasyon, EKG ve PDF rapor. Ayrıca kurulum (dağıtım) aşamasına ait olanlar: TLS (NFR-01), veritabanının bekleme halinde şifrelenmesi (NFR-03'ün disk kısmı; MySQL keyring ile), otomatik yedekleme (NFR-30, Toplantı 2'de "sonraki sürüm" olarak onaylandı) ve OWASP ASVS denetimi (NFR-04).
+
+**Performans (NFR-12–15):** 10.000 ölçümlü hasta ve 100 eş zamanlı kullanıcıyla ölçüldü; hedeflerin tamamı karşılandı. Ayrıntılar ve yeniden çalıştırma: [docs/performans-testi.md](docs/performans-testi.md).
 
 ## Çalışma kuralları
 

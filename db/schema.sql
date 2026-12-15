@@ -126,6 +126,8 @@ CREATE TABLE HealthReadings (
   CONSTRAINT chk_hr_device CHECK (source = 'MANUAL' OR device_identifier IS NOT NULL)    -- BR-10
 ) ENGINE=InnoDB;
 CREATE INDEX idx_hr_patient_type_time ON HealthReadings (patient_id, reading_type, measured_at);
+-- Dönem bazlı geçmiş ve panelde son ölçüm için (NFR-12; yük testinde eklendi)
+CREATE INDEX idx_hr_patient_time ON HealthReadings (patient_id, measured_at);
 
 -- 7) ECGRecords (MVP'de ertelendi; model korundu) --------------------
 CREATE TABLE ECGRecords (
@@ -273,11 +275,18 @@ CREATE INDEX idx_au_patient_time ON AuditLogs (patient_id, occurred_at);
 CREATE INDEX idx_au_user_time    ON AuditLogs (user_id, occurred_at);
 
 -- =====================================================================
---  Salt-ekleme (append-only) ipucu (FR-53 / BR-31):
---  Üretimde uygulama veritabanı kullanıcısına AuditLogs için yalnızca
---  INSERT ve SELECT verin; UPDATE/DELETE vermeyin. Örnek:
---    CREATE USER 'diamondcode_app'@'%' IDENTIFIED BY '<güçlü-şifre>';
---    GRANT SELECT, INSERT, UPDATE, DELETE ON diamondcode.* TO 'diamondcode_app'@'%';
+--  Salt-ekleme (append-only) güvencesi (FR-53 / BR-31)
+--  AuditLogs satırları güncellenemez ve silinemez: veritabanı her girişimi
+--  hata ile reddeder (uygulama kodundan da, Workbench'ten de).
+--  Tek ifadelik tetikleyici olduğu için DELIMITER gerekmez.
+--  Ek olarak üretimde uygulama kullanıcısına AuditLogs için UPDATE/DELETE
+--  yetkisi verilmez:
 --    REVOKE UPDATE, DELETE ON diamondcode.AuditLogs FROM 'diamondcode_app'@'%';
---    FLUSH PRIVILEGES;
 -- =====================================================================
+CREATE TRIGGER trg_auditlogs_no_update BEFORE UPDATE ON AuditLogs
+  FOR EACH ROW SIGNAL SQLSTATE '45000'
+  SET MESSAGE_TEXT = 'AuditLogs salt eklemelidir: kayit guncellenemez (FR-53).';
+
+CREATE TRIGGER trg_auditlogs_no_delete BEFORE DELETE ON AuditLogs
+  FOR EACH ROW SIGNAL SQLSTATE '45000'
+  SET MESSAGE_TEXT = 'AuditLogs salt eklemelidir: kayit silinemez (FR-53).';

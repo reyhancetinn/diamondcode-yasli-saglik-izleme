@@ -20,12 +20,12 @@ Davranış:
 """
 from dataclasses import dataclass
 
-from fastapi import Depends, HTTPException, Request, status
+from fastapi import Depends, HTTPException, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.core.security import TokenError, decode_access_token
+from app.core.security import TokenError, create_access_token, decode_access_token
 from app.db.session import get_db
 from app.services.audit import log_action
 
@@ -67,7 +67,11 @@ def _unauthorized(message: str) -> HTTPException:
     )
 
 
+SESSION_HEADER = "X-Session-Token"
+
+
 def get_current_user(
+    response: Response,
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
     db: Session = Depends(get_db),
 ) -> CurrentUser:
@@ -83,6 +87,11 @@ def get_current_user(
     row = db.execute(_USER_QUERY, {"user_id": int(payload["sub"])}).mappings().first()
     if row is None or not row["is_active"]:
         raise _unauthorized("Hesap bulunamadı veya aktif değil.")
+
+    # FR-05 kayan oturum: her başarılı istekte süre yeniden başlar. Yeni belirteç
+    # yanıt başlığında döner; frontend saklar. Hareketsiz kalan kullanıcının belirteci
+    # role göre 15/30 dk sonra geçersiz olur ve ilk istek "Oturum süresi doldu" ile reddedilir.
+    response.headers[SESSION_HEADER] = create_access_token(row["user_id"], row["role_name"])
 
     # Rol token'dan değil veritabanından alınır: yönetici rolü değiştirirse
     # eski token yeni rolle çalışmaz.

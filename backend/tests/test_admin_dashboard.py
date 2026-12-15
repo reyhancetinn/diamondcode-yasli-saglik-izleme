@@ -73,7 +73,7 @@ def test_new_registration_counts_as_pending(client, auth_header):
     r = client.post(
         "/api/auth/register",
         json={
-            "full_name": "Yeni Bakıcı", "email": "yeni.bakici.panel@test.local", "password": "Sifre1234",
+            "full_name": "Yeni Bakıcı", "email": "yeni.bakici.panel@test.local", "password": "GuvenliSifre2026",
             "role": "BAKICI", "kvkk_consent": True,
         },
     )
@@ -102,7 +102,7 @@ def test_unknown_email_attempt_is_listed_without_account(client, auth_header):
 
 
 def test_pending_account_login_is_listed_as_denied(client, auth_header):
-    r = client.post("/api/auth/login", json={"email": "bekleyen@demo.local", "password": "Demo1234!"})
+    r = client.post("/api/auth/login", json={"email": "bekleyen@demo.local", "password": "Demo1234!Demo"})
     assert r.status_code == 403
     latest = _dashboard(client, auth_header)["recent_failed_logins"][0]
     assert latest["email"] == "bekleyen@demo.local" and latest["outcome"] == "DENIED"
@@ -110,7 +110,7 @@ def test_pending_account_login_is_listed_as_denied(client, auth_header):
 
 def test_successful_login_is_not_a_failed_login(client, auth_header):
     before = _dashboard(client, auth_header)["failed_logins_24h"]
-    r = client.post("/api/auth/login", json={"email": "hasta@demo.local", "password": "Demo1234!"})
+    r = client.post("/api/auth/login", json={"email": "hasta@demo.local", "password": "Demo1234!Demo"})
     assert r.status_code == 200
     assert _dashboard(client, auth_header)["failed_logins_24h"] == before
 

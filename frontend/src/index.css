@@ -94,6 +94,7 @@ input[type='radio'], input[type='checkbox'] { width: 24px; height: 24px; }
 .alert { margin: 1rem 0 0; padding: 0.75rem 1rem; border-radius: 8px; font-weight: 600; }
 .alert-error { background: #fde2e1; color: #8a1c14; border-left: 4px solid #8a1c14; }
 .alert-ok { background: #d8f3dc; color: #0b5d1e; border-left: 4px solid #0b5d1e; }
+.alert-warn { background: #fff3d6; color: #6b3d00; border-left: 4px solid #b45f06; }
 
 /* ---------------- Tablolar ve küçük butonlar (DC-06) ---------------- */
 .table-wrap { overflow-x: auto; margin-top: 1rem; }
@@ -208,3 +209,115 @@ form.form-card .btn[type='submit'] { align-self: flex-start; }
 form.form-card label:not(.radio):not(.checkbox) { display: flex; flex-direction: column; gap: 0.3rem; }
 form.form-card label:not(.radio):not(.checkbox) > :is(input, select, textarea) { font-weight: 400; width: 100%; box-sizing: border-box; }
 form.form-card .radio-group > label:not(.radio):not(.checkbox) { flex: 1 1 10rem; }
+
+/* ---------------- Karşılama sayfası ---------------- */
+.home h1, .home h2, .home h3 { color: #0b2a3f; }
+.home-hero { padding: 2.5rem 0 3rem; display: grid; grid-template-columns: 1.35fr 1fr; gap: 2.5rem; align-items: center; }
+.hero-art { width: 100%; max-width: 380px; height: auto; justify-self: end; }
+.home-hero h1 { font-size: 2.3rem; line-height: 1.2; letter-spacing: -0.01em; margin: 0 0 1rem; max-width: 22ch; }
+.home-lead { font-size: 1.15rem; color: #2b3a45; margin: 0 0 1.5rem; max-width: 36rem; }
+.home-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+.home-actions .btn { margin-top: 0; min-width: 9rem; font-size: 1.05rem; }
+.btn-outline { background: #fff; color: #0b3d5c; border-color: #0b3d5c; }
+.btn-outline:hover { background: #eef4f8; }
+.home-note { margin: 0.9rem 0 0; color: #3d4b55; font-size: 0.95rem; }
+
+.home-section { padding: 2rem 0; border-top: 1px solid #dde6ec; }
+.home-section h2 { font-size: 1.6rem; margin: 0 0 1.25rem; }
+
+/* Gerçek bir sıra olduğu için numaralı */
+.home-steps {
+  list-style: none; counter-reset: step; padding: 0; margin: 0;
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 1.25rem;
+}
+.home-steps li { counter-increment: step; position: relative; padding-top: 3.4rem; }
+.home-steps li::before {
+  content: counter(step); position: absolute; top: 0; left: 0;
+  width: 2.6rem; height: 2.6rem; border-radius: 50%;
+  display: grid; place-items: center;
+  background: #0b3d5c; color: #fff; font-weight: 800; font-size: 1.15rem;
+}
+.home-steps li:not(:last-child)::after {
+  content: ''; position: absolute; top: 1.3rem; left: 3.1rem; right: -0.9rem;
+  border-top: 3px dotted #9fb3c2;
+}
+.home-steps h3 { font-size: 1.1rem; margin: 0 0 0.35rem; }
+.home-steps p { margin: 0; color: #2b3a45; font-size: 1rem; }
+
+.home-roles { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.5rem 2rem; }
+.home-roles li { display: grid; grid-template-columns: 3.4rem 1fr; gap: 1rem; align-items: start; }
+.role-icon {
+  width: 3.4rem; height: 3.4rem; border-radius: 12px;
+  display: grid; place-items: center; background: #eef4f8; color: #0b3d5c;
+}
+.home-roles h3 { font-size: 1.1rem; margin: 0.1rem 0 0.2rem; }
+.home-roles p { margin: 0; color: #2b3a45; font-size: 1rem; }
+
+.home-disclaimer { margin-top: 1rem; }
+.home-status { margin-top: 1rem; }
+
+.home .btn:focus-visible, .home a:focus-visible { outline: 3px solid #f2a900; outline-offset: 3px; }
+
+@media (max-width: 820px) {
+  .home-hero { padding-top: 1.5rem; grid-template-columns: 1fr; }
+  .hero-art { display: none; }
+  .home-hero h1 { font-size: 1.9rem; }
+  .home-steps { grid-template-columns: 1fr 1fr; }
+  .home-steps li::after { display: none; }
+  .home-roles { grid-template-columns: 1fr; }
+}
+@media (max-width: 480px) { .home-steps { grid-template-columns: 1fr; } }
+
+/* Şifre alanı + Göster/Gizle */
+.password-field { display: flex; align-items: stretch; gap: 0.5rem; }
+.password-field input { flex: 1; min-width: 0; }
+.password-toggle {
+  display: inline-flex; align-items: center; gap: 0.4rem;
+  min-height: 48px; min-width: 48px; padding: 0 0.9rem;
+  font: inherit; font-size: 0.95rem; font-weight: 600;
+  color: #0b3d5c; background: #fff; border: 2px solid #0b3d5c; border-radius: 8px; cursor: pointer;
+}
+.password-toggle:hover { background: #eef4f8; }
+.password-toggle:focus-visible { outline: 3px solid #f2a900; outline-offset: 2px; }
+
+/* Dar ekranda üst menü: sistem adı tek satırda, bağlantılar altına */
+@media (max-width: 640px) {
+  .topbar { flex-wrap: wrap; gap: 0.25rem 1rem; padding: 0.5rem 1rem; }
+  .topbar > strong, .topbar > a:first-child { white-space: nowrap; }
+  .topbar nav { flex-wrap: wrap; gap: 0.25rem; margin-left: -0.75rem; }
+}
+
+/* ---------------------------------------------------------------- ölçüm geçmişi filtreleri (FR-45) */
+.history-filters { display: flex; flex-wrap: wrap; gap: 1rem 1.5rem; align-items: flex-end; margin: 0.5rem 0 1rem; }
+.history-filters > label { display: flex; flex-direction: column; gap: 0.3rem; font-weight: 600; }
+.period-group { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.period-group legend { font-weight: 600; margin-bottom: 0.3rem; padding: 0; }
+.period-group .btn { min-height: 48px; min-width: 5.5rem; }
+.data-table tr.row-voided td { color: #555; text-decoration: line-through; text-decoration-color: #999; }
+.data-table tr.row-voided td:last-child, .data-table tr.row-voided td:nth-last-child(2) { text-decoration: none; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* ---------------------------------------------------------------- yönetici: kullanıcılar (FR-07) */
+.badge-muted { background: #e6eaee; color: #333; }
+.inline-label { display: inline-flex; align-items: center; gap: 0.5rem; font-weight: 600; margin: 0.5rem 0; flex-wrap: wrap; }
+.role-edit { display: inline-flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.role-edit .btn { margin: 0; }
+
+/* ---------------------------------------------------------------- KVKK aydınlatma metni (FR-01, NFR-05) */
+.kvkk .btn-small { margin: 0.5rem 0; }
+.kvkk-dialog { width: min(760px, 94vw); max-height: 88vh; padding: 0; border: 0; border-radius: 12px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3); display: none; }
+.kvkk-dialog[open] { display: flex; flex-direction: column; }
+.kvkk-dialog::backdrop { background: rgba(11, 61, 92, 0.55); }
+.kvkk-dialog-head, .kvkk-dialog-foot { display: flex; gap: 0.75rem; align-items: center; padding: 0.9rem 1.25rem;
+  background: #f2f6f9; }
+.kvkk-dialog-head { justify-content: space-between; border-bottom: 1px solid #d0d9e0; }
+.kvkk-dialog-head h2 { margin: 0; font-size: 1.35rem; }
+.kvkk-dialog-foot { border-top: 1px solid #d0d9e0; flex-wrap: wrap; }
+.kvkk-dialog-foot .btn { margin: 0; }
+.kvkk-dialog-body { overflow-y: auto; padding: 0.5rem 1.25rem 1rem; }
+.kvkk-text h2, .kvkk-text h3 { font-size: 1.1rem; margin: 1.25rem 0 0.4rem; }
+.kvkk-text ul { padding-left: 1.25rem; margin: 0.25rem 0; }
+.kvkk-text li { margin: 0.3rem 0; }
+.kvkk-text p { margin: 0.5rem 0; line-height: 1.6; }
+.kvkk-page { max-width: 820px; }

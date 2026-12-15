@@ -1,11 +1,17 @@
 """Laboratuvar sonuçları (DC-10, FR-38, FR-39).
 
 Uç noktalar:
-    POST /api/patients/{patient_id}/labs  -> sonuç ekle (yalnızca atanmış doktor)
+    GET  /api/labs/tests                  -> desteklenen test listesi (FR-38)
+    POST /api/patients/{patient_id}/labs  -> sonuç ekle (hasta kendine veya atanmış doktor)
     GET  /api/patients/{patient_id}/labs  -> sonuçları listele
+    PATCH /api/labs/{lab_id}/comment      -> doktor yorumu ekle/güncelle (FR-39)
 
 Kurallar:
-- Ekleme: YALNIZCA bu hastaya ATANMIŞ doktor. Hasta, bakıcı ve yönetici giremez.
+- Ekleme (FR-38, BR-26): hasta kendi sonucunu, atanmış doktor hastasının sonucunu girer.
+  Bakıcı ve yönetici giremez. Doktor yorumunu yalnızca atanmış doktor yazar.
+- Test adı desteklenen listeden olmalıdır; listede olmayan ad uyarıyla reddedilir (FR-38).
+- Karşılaştırma (FR-39): ekran, aynı testin son 5 sonucunu tarih sırasıyla ve birimiyle gösterir.
+  Sistem sonuçlardan tanı çıkarmaz.
 - Görüntüleme: hasta kendi, atanmış doktor, laboratuvar görme izinli bakıcı.
   Atanmamış doktor ve izinsiz bakıcı -> 403.
 - Referans aralığı verildiyse alt sınır üst sınırı aşamaz (şema CHECK ile de korunur).
@@ -16,7 +22,7 @@ from __future__ import annotations
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -26,6 +32,26 @@ from app.services.audit import log_action
 from app.services.patient_access import PatientAccess, get_access
 
 router = APIRouter(tags=["labs"])
+
+# FR-38: desteklenen testler ve olağan birimleri. "Diğer" seçeneği SRS'teki "ve diğerleri"
+# içindir; test adı yine bu listeden seçilir, serbest metin kabul edilmez.
+SUPPORTED_TESTS: dict[str, str] = {
+    "HbA1c": "%",
+    "Açlık kan şekeri": "mg/dL",
+    "Total kolesterol": "mg/dL",
+    "LDL kolesterol": "mg/dL",
+    "HDL kolesterol": "mg/dL",
+    "Trigliserit": "mg/dL",
+    "Kreatinin": "mg/dL",
+    "eGFR": "mL/dk/1,73m²",
+    "Hemoglobin": "g/dL",
+    "TSH": "mIU/L",
+    "B12 vitamini": "pg/mL",
+    "D vitamini": "ng/mL",
+    "Ferritin": "ng/mL",
+    "Sodyum": "mmol/L",
+    "Potasyum": "mmol/L",
+}
 
 
 # ----------------------------------------------------------------- şemalar
@@ -38,6 +64,31 @@ class LabCreate(BaseModel):
     ref_range_low: float | None = None
     ref_range_high: float | None = None
     doctor_comment: str | None = None
+
+    @field_validator("test_name")
+    @classmethod
+    def _supported(cls, v: str) -> str:
+        v = v.strip()
+        if v not in SUPPORTED_TESTS:
+            raise ValueError("Bu test desteklenen test listesinde yok. Lütfen listeden bir test seçin.")
+        return v
+
+
+class CommentUpdate(BaseModel):
+    doctor_comment: str = Field(min_length=1, max_length=2000)
+
+    @field_validator("doctor_comment")
+    @classmethod
+    def _not_blank(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("Yorum boş olamaz.")
+        return v
+
+
+class SupportedTest(BaseModel):
+    test_name: str
+    unit: str
 
 
 class LabOut(BaseModel):
@@ -89,6 +140,11 @@ def _row_to_out(r) -> LabOut:
 
 
 # ----------------------------------------------------------------- uç noktalar
+@router.get("/labs/tests", response_model=list[SupportedTest])
+def supported_tests(user: CurrentUser = Depends(get_current_user)):
+    return [SupportedTest(test_name=k, unit=v) for k, v in SUPPORTED_TESTS.items()]
+
+
 @router.post("/patients/{patient_id}/labs", response_model=LabOut, status_code=status.HTTP_201_CREATED)
 def create_lab(
     patient_id: int,
@@ -98,8 +154,10 @@ def create_lab(
     db: Session = Depends(get_db),
 ):
     access = _require(get_access(db, patient_id, user.user_id))
-    if not access.is_doctor:  # yalnızca ATANMIŞ doktor girebilir (hasta/bakıcı/yönetici giremez)
+    if not (access.is_doctor or access.is_self):  # hasta kendine, atanmış doktor hastasına
         raise _deny(db, request, user, patient_id, "laboratuvar sonucu ekleme")
+    if body.doctor_comment and body.doctor_comment.strip() and not access.is_doctor:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Doktor yorumunu yalnızca atanmış doktor yazabilir.")
 
     if body.collected_at > date.today():
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Numune tarihi gelecekte olamaz.")
@@ -154,3 +212,37 @@ def list_labs(
         {"pid": patient_id},
     ).mappings().all()
     return [_row_to_out(r) for r in rows]
+
+
+@router.patch("/labs/{lab_id}/comment", response_model=LabOut)
+def update_comment(
+    lab_id: int,
+    body: CommentUpdate,
+    request: Request,
+    user: CurrentUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """FR-39: atanmış doktor sonucu geçmişle karşılaştırıp yorum ekler."""
+    lab = db.execute(
+        text("SELECT lab_id, patient_id FROM LaboratoryResults WHERE lab_id = :id"), {"id": lab_id}
+    ).mappings().first()
+    if lab is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Sonuç bulunamadı.")
+    access = _require(get_access(db, lab["patient_id"], user.user_id))
+    if not access.is_doctor:
+        raise _deny(db, request, user, lab["patient_id"], "laboratuvar yorumu")
+    db.execute(
+        text(
+            "UPDATE LaboratoryResults SET doctor_comment = :c, reviewed_by_user_id = :u WHERE lab_id = :id"
+        ),
+        {"c": body.doctor_comment, "u": user.user_id, "id": lab_id},
+    )
+    log_action(
+        db, "LAB_COMMENT", "SUCCESS", user_id=user.user_id, patient_id=lab["patient_id"],
+        entity_type="LaboratoryResults", entity_id=lab_id,
+        ip_address=request.client.host if request.client else None,
+        details="doktor yorumu kaydedildi",
+    )
+    db.commit()
+    row = db.execute(text(_SELECT + " WHERE l.lab_id = :id"), {"id": lab_id}).mappings().first()
+    return _row_to_out(row)

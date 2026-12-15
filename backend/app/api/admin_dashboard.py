@@ -10,7 +10,7 @@ Diamond Code kararı (Toplantı 1, karar 13): panelde YALNIZCA şunlar bulunur:
 Uyarı sayısı ve hiçbir sağlık verisi (ölçüm, laboratuvar, EKG, uyarı) bu uç noktadan DÖNMEZ.
 
 Tanımlar:
-- "Onay bekleyen": pasif (is_active = 0) ve reddedilmemiş hesap (admin_users.py ile aynı koşul).
+- "Onay bekleyen": pasif, reddedilmemiş ve askıya alınmamış hesap (admin_users.py ile aynı koşul).
 - "Başarısız giriş": AuditLogs'ta action_type = LOGIN ve sonucu FAILURE (hatalı şifre / bilinmeyen
   e-posta) ya da DENIED (kilitli veya onaysız hesap) olan kayıtlar.
 - Yedek durumu: MVP'de otomatik yedek sistemi yoktur; Diamond Code "basit alan veya sabit bilgi
@@ -23,7 +23,7 @@ from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.api.admin_users import REJECTED_CONDITION
+from app.api.admin_users import PENDING_CONDITION
 from app.api.deps import CurrentUser, Role, require_role
 from app.db.session import get_db
 
@@ -81,7 +81,7 @@ def admin_dashboard(
     users_by_role = {role: by_role.get(role, 0) for role in ROLE_ORDER}
 
     pending = db.execute(
-        text(f"SELECT COUNT(*) FROM Users u WHERE u.is_active = 0 AND NOT {REJECTED_CONDITION}")
+        text(f"SELECT COUNT(*) FROM Users u WHERE {PENDING_CONDITION}")
     ).scalar()
 
     failed_24h = db.execute(

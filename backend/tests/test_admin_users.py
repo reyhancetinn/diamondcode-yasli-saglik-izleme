@@ -6,7 +6,7 @@ from tests.conftest import SEED_USERS
 NEW_DOCTOR = {
     "full_name": "Dr. Yeni Doktor",
     "email": "dr.onay@test.local",
-    "password": "Sifre1234",
+    "password": "GuvenliSifre2026",
     "role": "DOKTOR",
     "kvkk_consent": True,
     "license_no": "TEST-ONAY-01",
@@ -15,7 +15,7 @@ NEW_DOCTOR = {
 NEW_PATIENT = {
     "full_name": "Onay Bekleyen Hasta",
     "email": "hasta.onay@test.local",
-    "password": "Sifre1234",
+    "password": "GuvenliSifre2026",
     "role": "HASTA",
     "kvkk_consent": True,
     "birth_date": "1952-02-02",

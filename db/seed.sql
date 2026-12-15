@@ -5,7 +5,7 @@
 --
 --  UYARI: Buradaki eşik/kural değerleri KLİNİK DEĞİLDİR, yalnızca test
 --  amaçlıdır (SRS ilkesi: eşikler doktor onaylı kuraldan gelir).
---  password_hash alanları "Demo1234!" için üretilmiş GERÇEK bcrypt hash'idir
+--  password_hash alanları "Demo1234!Demo" için üretilmiş GERÇEK bcrypt hash'idir
 --  (tüm hesaplar aynı). Üretimde kendi kayıt akışınızla değiştirebilirsiniz.
 --
 --  DC-11 güncellemesi:
@@ -28,16 +28,16 @@ INSERT INTO Roles (role_id, role_name, description) VALUES
   (4,'YONETICI','Hesap/rol/atama/yapılandırma yöneticisi');
 
 -- Kullanıcılar --------------------------------------------------------
--- Demo1234! için bcrypt hash (tüm hesaplar aynı).
+-- Demo1234!Demo için bcrypt hash (tüm hesaplar aynı).
 -- user 1-4: aktif demo hesapları. user 5: ikinci (atanmamış) doktor.
 -- user 6: onay bekleyen örnek hesap (is_active = 0, FR-01).
 INSERT INTO Users (user_id, role_id, email, password_hash, full_name, is_active, mfa_enabled) VALUES
-  (1,4,'admin@demo.local',   '$2b$12$TaSk4nIITzzhAIJr5v.CNusud0h4TFALye8DcwpVKExwk38U2hB92','Sistem Yöneticisi',  1,0),
-  (2,2,'doktor@demo.local',  '$2b$12$TaSk4nIITzzhAIJr5v.CNusud0h4TFALye8DcwpVKExwk38U2hB92','Dr. Demo Hekim',     1,0),
-  (3,1,'hasta@demo.local',   '$2b$12$TaSk4nIITzzhAIJr5v.CNusud0h4TFALye8DcwpVKExwk38U2hB92','Demo Hasta',         1,0),
-  (4,3,'bakici@demo.local',  '$2b$12$TaSk4nIITzzhAIJr5v.CNusud0h4TFALye8DcwpVKExwk38U2hB92','Demo Bakıcı',        1,0),
-  (5,2,'doktor2@demo.local', '$2b$12$TaSk4nIITzzhAIJr5v.CNusud0h4TFALye8DcwpVKExwk38U2hB92','Dr. İkinci Hekim',   1,0),
-  (6,1,'bekleyen@demo.local','$2b$12$TaSk4nIITzzhAIJr5v.CNusud0h4TFALye8DcwpVKExwk38U2hB92','Onay Bekleyen Hasta',0,0);
+  (1,4,'admin@demo.local',   '$2b$12$Ij.YYOEfsNDNKx7.RXC4Oufi2QMjnJTklOAGvl/ofDrz3q9iuUfNa','Sistem Yöneticisi',  1,0),
+  (2,2,'doktor@demo.local',  '$2b$12$Ij.YYOEfsNDNKx7.RXC4Oufi2QMjnJTklOAGvl/ofDrz3q9iuUfNa','Dr. Demo Hekim',     1,0),
+  (3,1,'hasta@demo.local',   '$2b$12$Ij.YYOEfsNDNKx7.RXC4Oufi2QMjnJTklOAGvl/ofDrz3q9iuUfNa','Demo Hasta',         1,0),
+  (4,3,'bakici@demo.local',  '$2b$12$Ij.YYOEfsNDNKx7.RXC4Oufi2QMjnJTklOAGvl/ofDrz3q9iuUfNa','Demo Bakıcı',        1,0),
+  (5,2,'doktor2@demo.local', '$2b$12$Ij.YYOEfsNDNKx7.RXC4Oufi2QMjnJTklOAGvl/ofDrz3q9iuUfNa','Dr. İkinci Hekim',   1,0),
+  (6,1,'bekleyen@demo.local','$2b$12$Ij.YYOEfsNDNKx7.RXC4Oufi2QMjnJTklOAGvl/ofDrz3q9iuUfNa','Onay Bekleyen Hasta',0,0);
 
 -- Profil tabloları ----------------------------------------------------
 -- patient 1: aktif demo hastası. patient 2: onay bekleyen hastanın profili
@@ -80,15 +80,16 @@ INSERT INTO AlertRules
 -- eklenmedi. Demoda önce doktor kuralı aktifleştirir, sonra 260 CANLI girilir;
 -- kural motoru uyarıyı o an üretir. (Seed'de açık uyarı olursa BR-18 gereği
 -- motor yeni uyarı açmaz, yalnızca sayacı artırır; "uyarı oluştu" anı gösterilemez.)
+-- Tarihler seed yüklendiği ana göredir: demo günü 7 günlük grafikte görünürler.
 INSERT INTO HealthReadings
   (reading_id, patient_id, entered_by_user_id, reading_type, value_primary, unit, measured_at, source, context_tag, status) VALUES
-  (1, 1, 3, 'GLUCOSE', 110.00, 'mg/dL', '2026-12-04 07:30:00', 'MANUAL', 'aclik', 'ACTIVE'),
-  (2, 1, 3, 'GLUCOSE', 180.00, 'mg/dL', '2026-12-05 07:30:00', 'MANUAL', 'aclik', 'ACTIVE');
+  (1, 1, 3, 'GLUCOSE', 110.00, 'mg/dL', UTC_TIMESTAMP() - INTERVAL 3 DAY, 'MANUAL', 'aclik', 'ACTIVE'),
+  (2, 1, 3, 'GLUCOSE', 180.00, 'mg/dL', UTC_TIMESTAMP() - INTERVAL 2 DAY, 'MANUAL', 'aclik', 'ACTIVE');
 
 -- Örnek tansiyon ölçümü (yapısal: sistolik>diyastolik) ---------------
 INSERT INTO HealthReadings
   (reading_id, patient_id, entered_by_user_id, reading_type, value_primary, value_secondary, unit, measured_at, source, status) VALUES
-  (3, 1, 3, 'BP', 134.00, 86.00, 'mmHg', '2026-12-06 08:00:00', 'MANUAL', 'ACTIVE');
+  (3, 1, 3, 'BP', 134.00, 86.00, 'mmHg', UTC_TIMESTAMP() - INTERVAL 1 DAY, 'MANUAL', 'ACTIVE');
 
 -- Denetim günlüğü örneği ---------------------------------------------
 INSERT INTO AuditLogs (user_id, patient_id, action_type, entity_type, entity_id, outcome, details) VALUES

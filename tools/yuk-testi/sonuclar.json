@@ -1,0 +1,101 @@
+[
+ {
+  "ad": "NFR-12 Hasta paneli (3 istek)",
+  "n": 30,
+  "ort_ms": 25,
+  "p95_ms": 29,
+  "maks_ms": 30,
+  "hedef": "p95 ≤ 3000 ms",
+  "sonuc": "KARŞILANDI"
+ },
+ {
+  "ad": "NFR-12 Ölçüm geçmişi 7 gün (ekrandaki gibi, tek tür)",
+  "n": 20,
+  "ort_ms": 7,
+  "p95_ms": 7,
+  "maks_ms": 8,
+  "hedef": "p95 ≤ 3000 ms",
+  "sonuc": "KARŞILANDI"
+ },
+ {
+  "ad": "NFR-12 Ölçüm geçmişi 30 gün (ekrandaki gibi, tek tür)",
+  "n": 20,
+  "ort_ms": 16,
+  "p95_ms": 16,
+  "maks_ms": 16,
+  "hedef": "p95 ≤ 3000 ms",
+  "sonuc": "KARŞILANDI"
+ },
+ {
+  "ad": "NFR-12 Ölçüm geçmişi 90 gün (ekrandaki gibi, tek tür)",
+  "n": 20,
+  "ort_ms": 40,
+  "p95_ms": 43,
+  "maks_ms": 78,
+  "hedef": "p95 ≤ 3000 ms",
+  "sonuc": "KARŞILANDI"
+ },
+ {
+  "ad": "Bilgi: 90 gün, 6 türün tamamı (~10.000 satır)",
+  "n": 10,
+  "ort_ms": 221,
+  "p95_ms": 263,
+  "maks_ms": 263,
+  "hedef": "p95 ≤ 3000 ms",
+  "sonuc": "KARŞILANDI"
+ },
+ {
+  "ad": "NFR-12 Doktor paneli",
+  "n": 30,
+  "ort_ms": 5,
+  "p95_ms": 5,
+  "maks_ms": 7,
+  "hedef": "p95 ≤ 3000 ms",
+  "sonuc": "KARŞILANDI"
+ },
+ {
+  "ad": "NFR-12 Yönetici paneli",
+  "n": 30,
+  "ort_ms": 5,
+  "p95_ms": 5,
+  "maks_ms": 5,
+  "hedef": "p95 ≤ 3000 ms",
+  "sonuc": "KARŞILANDI"
+ },
+ {
+  "ad": "NFR-13 Ölçüm kaydı",
+  "n": 50,
+  "ort_ms": 6,
+  "p95_ms": 7,
+  "maks_ms": 8,
+  "hedef": "p95 ≤ 2000 ms",
+  "sonuc": "KARŞILANDI"
+ },
+ {
+  "ad": "NFR-14 Ölçüm → uyarı",
+  "n": 30,
+  "ort_ms": 8,
+  "p95_ms": 8,
+  "maks_ms": 9,
+  "hedef": "p95 ≤ 5000 ms",
+  "sonuc": "KARŞILANDI"
+ },
+ {
+  "ad": "NFR-15 100 eş zamanlı kullanıcı (1000 istek)",
+  "n": 1000,
+  "ort_ms": 805,
+  "p95_ms": 1248,
+  "maks_ms": 2023,
+  "hedef": "ort ≤ 2000 ms",
+  "sonuc": "KARŞILANDI",
+  "toplam_sure_sn": 8.7,
+  "istek_saniye": 115.3
+ },
+ {
+  "ad": "Bilgi: Giriş (bcrypt)",
+  "n": 10,
+  "ort_ms": 239,
+  "p95_ms": 241,
+  "maks_ms": 241
+ }
+]

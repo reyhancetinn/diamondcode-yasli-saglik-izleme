@@ -93,21 +93,18 @@ def doctor_dashboard(
     last: dict[int, LastReading] = {}
     ids = [r["patient_id"] for r in rows]
     if ids:
-        placeholders = ", ".join(f":p{i}" for i in range(len(ids)))
+        # Hasta başına tek satır: (patient_id, measured_at) indeksinde geriye doğru ilk geçerli ölçüm.
+        # Tüm ölçümleri çekmek 10.000 ölçümlü hastada paneli yavaşlatıyordu (NFR-12).
         params = {f"p{i}": pid for i, pid in enumerate(ids)}
-        for r in db.execute(
-            text(
-                f"""
-                SELECT h.patient_id, h.reading_type, h.value_primary, h.value_secondary, h.unit, h.measured_at
-                FROM HealthReadings h
-                WHERE h.status = 'ACTIVE' AND h.patient_id IN ({placeholders})
-                ORDER BY h.measured_at DESC, h.reading_id DESC
-                """
-            ),
-            params,
-        ).mappings():
-            if r["patient_id"] not in last:
-                last[r["patient_id"]] = LastReading(**{k: r[k] for k in LastReading.model_fields})
+        sql = " UNION ALL ".join(
+            f"""(SELECT h.patient_id, h.reading_type, h.value_primary, h.value_secondary, h.unit, h.measured_at
+                 FROM HealthReadings h
+                 WHERE h.patient_id = :p{i} AND h.status = 'ACTIVE'
+                 ORDER BY h.measured_at DESC, h.reading_id DESC LIMIT 1)"""
+            for i in range(len(ids))
+        )
+        for r in db.execute(text(sql), params).mappings():
+            last[r["patient_id"]] = LastReading(**{k: r[k] for k in LastReading.model_fields})
 
     today = date.today()
     patients = [

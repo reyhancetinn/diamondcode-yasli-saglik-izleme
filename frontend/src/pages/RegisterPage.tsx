@@ -1,7 +1,9 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { Link, Navigate } from 'react-router-dom'
 import { ApiError, apiPost, type RegisterRequest, type RegisterResponse } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
+import KvkkText from '../components/KvkkText'
+import PasswordInput from '../components/PasswordInput'
 
 type RequestedRole = RegisterRequest['role']
 
@@ -15,7 +17,7 @@ const ROLE_OPTIONS: { value: RequestedRole; label: string }[] = [
 function validate(f: FormState): string | null {
   if (f.full_name.trim().length < 2) return 'Ad soyad en az 2 karakter olmalıdır.'
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email.trim())) return 'Geçerli bir e-posta adresi girin.'
-  if (f.password.length < 8) return 'Şifre en az 8 karakter olmalıdır.'
+  if (f.password.length < 12) return 'Şifre en az 12 karakter olmalıdır.'
   if (!/[A-Za-zÇĞİÖŞÜçğıöşü]/.test(f.password) || !/\d/.test(f.password))
     return 'Şifre en az bir harf ve bir rakam içermelidir.'
   if (f.password !== f.password2) return 'Şifreler birbiriyle eşleşmiyor.'
@@ -70,9 +72,16 @@ export default function RegisterPage() {
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
+  // KVKK aydınlatma metninin tamamı (FR-01, NFR-05): kayıt ekranından ayrılmadan pencerede okunur.
+  const kvkkRef = useRef<HTMLDialogElement>(null)
+  const [kvkkOpen, setKvkkOpen] = useState(false)
 
   if (user) return <Navigate to="/panel" replace />
 
+  function openKvkk() {
+    setKvkkOpen(true)
+    kvkkRef.current?.showModal()
+  }
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm((f) => ({ ...f, [key]: value }))
 
   async function onSubmit(e: FormEvent) {
@@ -160,23 +169,11 @@ export default function RegisterPage() {
         <input id="phone" type="tel" value={form.phone} onChange={(e) => set('phone', e.target.value)} />
 
         <label htmlFor="password">Şifre</label>
-        <input
-          id="password"
-          type="password"
-          autoComplete="new-password"
-          value={form.password}
-          onChange={(e) => set('password', e.target.value)}
-        />
-        <p className="hint">En az 8 karakter; en az bir harf ve bir rakam.</p>
+        <PasswordInput id="password" autoComplete="new-password" value={form.password} onChange={(v) => set('password', v)} />
+        <p className="hint">En az 12 karakter; en az bir harf ve bir rakam.</p>
 
         <label htmlFor="password2">Şifre (tekrar)</label>
-        <input
-          id="password2"
-          type="password"
-          autoComplete="new-password"
-          value={form.password2}
-          onChange={(e) => set('password2', e.target.value)}
-        />
+        <PasswordInput id="password2" autoComplete="new-password" value={form.password2} onChange={(v) => set('password2', v)} />
 
         {form.role === 'HASTA' && (
           <>
@@ -221,11 +218,40 @@ export default function RegisterPage() {
             Kanunu kapsamında yalnızca sağlık takibinizin yapılması amacıyla işlenir; yalnızca yetkilendirdiğiniz
             doktor ve bakıcılar tarafından görüntülenebilir.
           </p>
+          <button type="button" className="btn btn-light btn-small" onClick={openKvkk}>
+            Aydınlatma metninin tamamını oku
+          </button>
           <label className="checkbox">
             <input type="checkbox" checked={form.kvkk_consent} onChange={(e) => set('kvkk_consent', e.target.checked)} />
-            Aydınlatma metnini okudum ve onaylıyorum.
+            Aydınlatma metnini okudum; sağlık verilerimin bu metinde belirtilen amaçlarla işlenmesine açık rıza
+            veriyorum.
           </label>
         </div>
+
+        <dialog ref={kvkkRef} className="kvkk-dialog" aria-labelledby="kvkk-title" onClose={() => setKvkkOpen(false)}>
+          <div className="kvkk-dialog-head">
+            <h2 id="kvkk-title">KVKK Aydınlatma Metni</h2>
+            <button type="button" className="btn btn-light btn-small" onClick={() => kvkkRef.current?.close()}>
+              Kapat
+            </button>
+          </div>
+          <div className="kvkk-dialog-body">{kvkkOpen && <KvkkText headingLevel={3} />}</div>
+          <div className="kvkk-dialog-foot">
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                set('kvkk_consent', true)
+                kvkkRef.current?.close()
+              }}
+            >
+              Okudum, onaylıyorum
+            </button>
+            <button type="button" className="btn btn-light" onClick={() => kvkkRef.current?.close()}>
+              Kapat
+            </button>
+          </div>
+        </dialog>
 
         {error && (
           <p className="alert alert-error" role="alert">
