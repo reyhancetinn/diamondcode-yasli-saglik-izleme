@@ -10,7 +10,7 @@ import HeroIllustration from '../components/HeroIllustration'
 const STEPS = [
   { title: 'Ölçüm girilir', text: 'Kan şekeri, tansiyon, nabız gibi değerler girilir.' },
   { title: 'Kural değerlendirir', text: 'Doktorun onayladığı kurallar ölçümü kontrol eder.' },
-  { title: 'Uyarı oluşur', text: 'Riskli değerde hasta, doktor ve bakıcı uyarılır.' },
+  { title: 'Uyarı oluşur', text: 'Riskli değerde uyarı açılır; hasta, doktor ve yakın kendi ekranında görür.' },
   { title: 'Doktor inceler', text: 'Doktor uyarıyı inceler ve notunu yazar.' },
 ]
 
@@ -48,9 +48,10 @@ export default function HomePage() {
     <div className="home">
       <section className="home-hero" aria-labelledby="home-title">
         <div className="home-hero-text">
-          <h1 id="home-title">Sağlık ölçümleriniz tek yerde, riskli değerler anında doktorunuzda.</h1>
+          <h1 id="home-title">Sağlık ölçümleriniz tek yerde, riskli değerler doktorunuzun ekranında.</h1>
           <p className="home-lead">
-            Evde aldığınız ölçümleri girin; riskli bir değerde doktorunuz ve yakınınız haberdar olsun.
+            Evde aldığınız ölçümleri girin; riskli bir değerde uyarı açılır, doktorunuz ve izin verdiğiniz yakınınız
+            kendi ekranında görür.
           </p>
           {user ? (
             <div className="home-actions">

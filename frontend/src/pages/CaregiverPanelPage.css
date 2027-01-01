@@ -1,0 +1,28 @@
+.cg-panel .card-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
+  align-items: start;
+}
+.cg-panel .card { overflow-wrap: anywhere; }
+.cg-panel .cg-urgent { border-color: #b53425; }
+.cg-alerts a {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .25rem;
+  min-height: 48px;
+  margin: .8rem 0;
+  padding: .6rem .75rem;
+  color: #123f5a;
+  background: #edf5fa;
+  border-radius: 8px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.cg-alerts a span { margin-left: auto; text-decoration: underline; }
+.cg-urgent .cg-alerts a { background: #fff0ec; color: #912219; }
+.cg-panel .cg-actions { gap: .5rem; margin: .65rem 0 0; }
+.cg-panel .cg-actions:empty { display: none; }
+.cg-panel .cg-actions .btn { margin: 0; flex: 1 1 auto; text-align: center; }
+.cg-emergency, .cg-permissions { border-top: 1px solid #d0d9e0; margin-top: 1rem; padding-top: .75rem; }
+.cg-permissions summary { cursor: pointer; font-weight: 600; padding: .4rem 0; }
+.cg-permissions .perm-status li { flex-wrap: wrap; gap: .25rem; }
