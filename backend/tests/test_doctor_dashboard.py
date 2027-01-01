@@ -107,3 +107,81 @@ def test_active_rule_count(client, doctor):
     client.post(f"/api/rules/{rule_id}/activate", headers=doctor)
     after = client.get("/api/doctor/dashboard", headers=doctor).json()["totals"]["active_rules"]
     assert after == before + 1
+
+
+# ================================================================ Proje 3: D2, D6, D1
+def add_lab(db, value, low, high, comment=None, test_name="HbA1c", unit="%"):
+    return db.execute(
+        text("INSERT INTO LaboratoryResults (patient_id, entered_by_user_id, test_name, result_value, unit, "
+             "collected_at, source, ref_range_low, ref_range_high, doctor_comment) "
+             "VALUES (1, 3, :t, :v, :u, UTC_DATE(), 'Test Lab', :lo, :hi, :c)"),
+        {"t": test_name, "v": value, "u": unit, "lo": low, "hi": high, "c": comment},
+    ).lastrowid
+
+
+def test_card_shows_last_value_of_each_type(client, db, doctor):
+    """Kartta tek son ölçüm değil, her türün son değeri; açık uyarısı olan tür işaretli (D2)."""
+    p = client.get("/api/doctor/dashboard", headers=doctor).json()["patients"][0]
+    types = [v["reading_type"] for v in p["last_values"]]
+    assert types == ["GLUCOSE", "BP"]  # seed: şeker + tansiyon; sıra sabit
+    glucose = p["last_values"][0]
+    assert glucose["value_primary"] == 180 and glucose["flagged"] is False
+    add_alert(db, "NOTIFIED", "WARNING")        # seed kural 1: kan şekeri
+    p = client.get("/api/doctor/dashboard", headers=doctor).json()["patients"][0]
+    flags = {v["reading_type"]: v["flagged"] for v in p["last_values"]}
+    assert flags == {"GLUCOSE": True, "BP": False}
+
+
+def test_labs_awaiting_comment(client, db, doctor):
+    """Yorum bekleyen tahliller panelde; referans dışı olan işaretli (D6)."""
+    base = client.get("/api/doctor/dashboard", headers=doctor).json()
+    high = add_lab(db, 8.1, 4.0, 6.0)
+    add_lab(db, 5.0, 4.0, 6.0)
+    add_lab(db, 5.5, 4.0, 6.0, comment="Normal")   # yorumlanmış: sayılmaz
+    data = client.get("/api/doctor/dashboard", headers=doctor).json()
+    assert data["totals"]["labs_awaiting_comment"] == base["totals"]["labs_awaiting_comment"] + 2
+    assert data["patients"][0]["labs_awaiting_comment"] == base["patients"][0]["labs_awaiting_comment"] + 2
+    lab = next(l for l in data["pending_labs"] if l["lab_id"] == high)
+    assert lab["out_of_range"] is True and lab["patient_name"] == "Demo Hasta"
+
+
+def test_unassigned_doctor_sees_no_pending_labs(client, db, auth_header):
+    add_lab(db, 8.1, 4.0, 6.0)
+    assert client.get("/api/doctor/dashboard", headers=auth_header(DOCTOR2)).json()["pending_labs"] == []
+
+
+def test_patient_file_summary(client, db, doctor):
+    db.execute(text("UPDATE Patients SET emergency_contact_name = 'Kızı', emergency_contact_phone = '05550000000' "
+                    "WHERE patient_id = 1"))
+    add_alert(db, "NOTIFIED", "URGENT")
+    add_lab(db, 8.1, 4.0, 6.0)
+    r = client.get("/api/doctor/patients/1", headers=doctor)
+    assert r.status_code == 200, r.text
+    f = r.json()
+    assert f["full_name"] == "Demo Hasta" and f["age"] >= 0
+    assert f["emergency_contact_phone"] == "05550000000"
+    assert f["open_alerts"] >= 1 and f["urgent_alerts"] >= 1 and f["awaiting_review"] >= 1
+    assert f["labs_awaiting_comment"] >= 1 and f["recent_labs"][0]["out_of_range"] is True
+    assert [v["reading_type"] for v in f["last_values"]] == ["GLUCOSE", "BP"]
+    assert [c["full_name"] for c in f["caregivers"]] == ["Demo Bakıcı"]
+    assert db.execute(text("SELECT COUNT(*) FROM AuditLogs WHERE action_type = 'PATIENT_FILE_VIEWED'")).scalar() >= 1
+
+
+def test_patient_file_shows_unwell_report(client, db, doctor, auth_header):
+    alert_id = add_alert(db, "NOTIFIED", "WARNING")
+    assert client.get("/api/doctor/patients/1", headers=doctor).json()["unwell_reported"] is False
+    client.post(f"/api/alerts/{alert_id}/unwell", headers=auth_header(SEED_USERS["hasta"]))
+    assert client.get("/api/doctor/patients/1", headers=doctor).json()["unwell_reported"] is True
+
+
+@pytest.mark.parametrize("who", ["hasta", "bakici", "yonetici"])
+def test_patient_file_only_for_doctor(client, db, auth_header, who):
+    assert client.get("/api/doctor/patients/1", headers=auth_header(SEED_USERS[who])).status_code == 403
+
+
+def test_patient_file_denied_for_unassigned_doctor(client, db, auth_header):
+    before = db.execute(text("SELECT COUNT(*) FROM AuditLogs WHERE action_type = 'ACCESS_DENIED'")).scalar()
+    assert client.get("/api/doctor/patients/1", headers=auth_header(DOCTOR2)).status_code == 403
+    assert client.get("/api/doctor/patients/99999", headers=auth_header(DOCTOR2)).status_code == 403
+    after = db.execute(text("SELECT COUNT(*) FROM AuditLogs WHERE action_type = 'ACCESS_DENIED'")).scalar()
+    assert after == before + 2
