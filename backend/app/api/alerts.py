@@ -48,7 +48,9 @@ router = APIRouter(prefix="/alerts", tags=["alerts"])
 AlertStatus = Literal["NEW", "NOTIFIED", "ACKNOWLEDGED", "UNDER_REVIEW", "RESOLVED"]
 ALL_ROLES = (Role.HASTA, Role.BAKICI, Role.DOKTOR)
 
-# Doktorun kapatırken seçebileceği aksiyonlar (ekranda Türkçe adlarıyla gösterilir)
+# Doktorun kapatırken seçebileceği aksiyonlar (ekranda Türkçe adlarıyla gösterilir).
+# Veritabanında ayrıca READING_VOIDED vardır: uyarıyı tetikleyen ölçüm iptal edilince
+# sistem uyarıyı bununla kapatır (CR-12, ölçüm modülü); doktor bunu elle seçemez.
 ResolutionAction = Literal[
     "PATIENT_CALLED", "MEDICATION_ADJUSTED", "APPOINTMENT_GIVEN",
     "REFERRED_EMERGENCY", "FALSE_ALARM", "OTHER",

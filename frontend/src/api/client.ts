@@ -346,6 +346,7 @@ export type ResolutionAction =
   | 'REFERRED_EMERGENCY'
   | 'FALSE_ALARM'
   | 'OTHER'
+  | 'READING_VOIDED' // sistem kapatır: tetikleyen ölçüm iptal edildi (CR-12); doktor seçemez
 
 export type AlertSeenBy = { user_id: number; full_name: string; role: Role; seen_at: string }
 
