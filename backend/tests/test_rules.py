@@ -338,3 +338,39 @@ def test_templates_have_no_threshold_values(client, doctor, auth_header):
     assert all("value" not in x for x in t)          # eşik değerini doktor girer
     for who in ("hasta", "bakici", "yonetici"):
         assert client.get("/api/rules/templates", headers=auth_header(SEED_USERS[who])).status_code == 403
+
+
+# ================================================================ Proje 3 (K5): gevşek hasta eşiği uyarısı
+from app.api.rules import is_looser  # noqa: E402
+
+
+@pytest.mark.parametrize("patient, system, expected", [
+    ({"operator": ">=", "value": 400}, {"operator": ">=", "value": 250}, True),    # üst sınır daha yüksek
+    ({"operator": ">=", "value": 200}, {"operator": ">=", "value": 250}, False),   # daha sıkı
+    ({"operator": ">=", "value": 250}, {"operator": ">=", "value": 250}, False),   # aynı
+    ({"operator": ">", "value": 250}, {"operator": ">=", "value": 250}, True),     # aynı değer, > daha geç
+    ({"operator": "<=", "value": 60}, {"operator": "<=", "value": 70}, True),      # alt sınır daha düşük
+    ({"operator": "<=", "value": 80}, {"operator": "<=", "value": 70}, False),
+    ({"operator": "<=", "value": 60}, {"operator": ">=", "value": 250}, False),    # farklı yön
+    ({"operator": ">=", "value": 180, "field": "secondary"},
+     {"operator": ">=", "value": 140}, False),                                     # farklı alan
+])
+def test_is_looser(patient, system, expected):
+    assert is_looser(patient, system) is expected
+
+
+def test_looser_patient_rule_is_flagged_but_allowed(client, doctor):
+    """Doktor hastaya sistem eşiğinden gevşek sınır yazabilir (BR-17, klinik karar); kural işaretlenir."""
+    r = create(client, doctor, name="TEST - Gevşek şeker", condition_params={"operator": ">=", "value": 400},
+               severity="WARNING", publish_source_reference="Hekim kararı")
+    assert r.status_code == 201 and r.json()["approval_status"] == "ACTIVE"
+    assert r.json()["loosens_system_rule_id"] == 1
+    listed = {x["rule_id"]: x for x in client.get("/api/rules", headers=doctor).json()}
+    assert listed[r.json()["rule_id"]]["loosens_system_rule_id"] == 1
+    assert listed[1]["loosens_system_rule_id"] is None
+
+
+def test_stricter_patient_rule_is_not_flagged(client, doctor):
+    r = create(client, doctor, name="TEST - Sıkı şeker", condition_params={"operator": ">=", "value": 200},
+               severity="WARNING")
+    assert r.json()["loosens_system_rule_id"] is None

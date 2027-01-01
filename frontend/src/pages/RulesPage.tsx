@@ -5,6 +5,7 @@ import {
   type RuleTemplate,
 } from '../api/client'
 import { RULE_STATUS_LABEL, SEVERITY_LABEL, formatTime } from '../api/alertLabels'
+import { describeThreshold, loosenedSystemRule } from '../api/ruleLooseness'
 import { READING_LABELS, READING_ORDER } from '../api/readingTypes'
 import { useAuth } from '../auth/AuthContext'
 
@@ -372,6 +373,18 @@ export default function RulesPage({ patientId: fixedPatientId }: { patientId?: n
             </div>
           )}
           {formErrors.value && <p className="field-error">{formErrors.value}</p>}
+          {kind === 'THRESHOLD' && (() => {
+            // Proje 3 (K5): izin verilir ama doktor bilerek yazsın
+            const sys = loosenedSystemRule(rules, readingType, {
+              operator, value: Number(value.replace(',', '.')), field: readingType === 'BP' ? field : undefined,
+            })
+            return sys && value.trim() !== '' ? (
+              <p className="alert alert-warn" role="status">
+                Bu sınır sistem eşiğinden ({describeThreshold(sys)}) daha gevşek. Yayınlanırsa bu hasta için
+                “{sys.name}” çalışmaz; uyarı ancak sizin sınırınız aşılınca gelir.
+              </p>
+            ) : null
+          })()}
           {formErrors.n && <p className="field-error">{formErrors.n}</p>}
 
           <label htmlFor="rule-sev">Önem</label>
@@ -436,6 +449,11 @@ export default function RulesPage({ patientId: fixedPatientId }: { patientId?: n
               <span className={`badge rule-badge-${r.approval_status.toLowerCase()}`}>{RULE_STATUS_LABEL[r.approval_status]}</span>
               <span className={`badge sev-badge-${r.severity.toLowerCase()}`}>{SEVERITY_LABEL[r.severity]}</span>
               {r.is_system && <span className="badge badge-status">Sistem eşiği</span>}
+              {r.loosens_system_rule_id && (
+                <span className="badge badge-warn" title="Bu hasta için aynı yöndeki sistem eşiği çalışmaz">
+                  Sistem eşiğinden gevşek
+                </span>
+              )}
             </div>
             <h3>
               {r.name} <span className="hint">· Sürüm {r.version}</span>

@@ -152,6 +152,9 @@ class RuleOut(BaseModel):
     created_at: datetime
     approved_at: datetime | None
     is_system: bool = False          # genel kural = sistem eşiği (Proje 3, CR-10)
+    # Proje 3 (K5): hastaya özel eşik, aynı yöndeki aktif sistem eşiğinden GEVŞEKSE o sistem
+    # kuralının numarası. Kurala izin verilir (BR-17, doktorun klinik kararı), ekranda uyarı gösterilir.
+    loosens_system_rule_id: int | None = None
 
 
 class RuleTemplate(BaseModel):
@@ -220,6 +223,49 @@ def _to_out(row) -> RuleOut:
     return RuleOut(**data)
 
 
+def _threshold_key(params: dict) -> tuple[str, str] | None:
+    """Eşiğin yönü ve alanı: ('high'|'low', 'primary'|'secondary'). Tanınmıyorsa None."""
+    op = params.get("operator")
+    direction = "high" if op in (">", ">=") else "low" if op in ("<", "<=") else None
+    if direction is None or not isinstance(params.get("value"), (int, float)):
+        return None
+    field = params.get("field", "primary")
+    return direction, ("primary" if field == "systolic" else field)
+
+
+def is_looser(patient_params: dict, system_params: dict) -> bool:
+    """Hastaya özel eşik, aynı yön ve alandaki sistem eşiğinden daha geç mi uyarır? (K5)
+
+    Üst sınırda daha büyük değer, alt sınırda daha küçük değer gevşektir. Aynı değerde
+    ">" ile ">=" farkı da (">" daha gevşek) dikkate alınır.
+    """
+    pk, sk = _threshold_key(patient_params), _threshold_key(system_params)
+    if pk is None or pk != sk:
+        return False
+    pv, sv = float(patient_params["value"]), float(system_params["value"])
+    if pk[0] == "high":
+        return pv > sv or (pv == sv and patient_params["operator"] == ">" and system_params["operator"] == ">=")
+    return pv < sv or (pv == sv and patient_params["operator"] == "<" and system_params["operator"] == "<=")
+
+
+def _mark_looser(db: Session, rules: list[RuleOut]) -> list[RuleOut]:
+    patient_rules = [r for r in rules if r.patient_id is not None and r.rule_kind == "THRESHOLD"]
+    if not patient_rules:
+        return rules
+    system = db.execute(
+        text("""SELECT rule_id, reading_type, condition_params FROM AlertRules
+                WHERE patient_id IS NULL AND approval_status = 'ACTIVE' AND rule_kind = 'THRESHOLD'""")
+    ).mappings().all()
+    for r in patient_rules:
+        for srow in system:
+            sp = srow["condition_params"]
+            sp = json.loads(sp) if isinstance(sp, (str, bytes)) else sp
+            if srow["reading_type"] == r.reading_type and is_looser(r.condition_params, sp):
+                r.loosens_system_rule_id = srow["rule_id"]
+                break
+    return rules
+
+
 def _ip(request: Request) -> str | None:
     return request.client.host if request.client else None
 
@@ -269,7 +315,7 @@ def _get_rule_for_update(db: Session, request: Request, user: CurrentUser, rule_
 
 def _load(db: Session, rule_id: int) -> RuleOut:
     row = db.execute(text(_SELECT + " WHERE ar.rule_id = :id"), {"id": rule_id}).mappings().first()
-    return _to_out(row)
+    return _mark_looser(db, [_to_out(row)])[0]
 
 
 # ---------------------------------------------------------------- uç noktalar
@@ -292,7 +338,7 @@ def list_rules(
     rows = db.execute(
         text(_SELECT + " WHERE " + " AND ".join(where) + " ORDER BY ar.rule_id DESC"), params
     ).mappings().all()
-    return [_to_out(r) for r in rows]
+    return _mark_looser(db, [_to_out(r) for r in rows])
 
 
 @router.get("/templates", response_model=list[RuleTemplate])

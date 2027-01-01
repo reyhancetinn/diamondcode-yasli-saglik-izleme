@@ -312,6 +312,7 @@ export type AlertRule = {
   created_at: string
   approved_at: string | null
   is_system: boolean // Proje 3 (CR-10): genel kural = sistem eşiği, doktor değiştiremez
+  loosens_system_rule_id: number | null // Proje 3 (K5): aynı yöndeki sistem eşiğinden gevşekse o kural
 }
 
 // Proje 3 (D8): hazır kural şablonu; eşik değeri ve kaynak doktordan gelir
