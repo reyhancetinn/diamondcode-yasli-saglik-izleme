@@ -21,6 +21,8 @@ GLUCOSE_RULE = {
     "rule_kind": "THRESHOLD",
     "condition_params": {"operator": ">=", "value": 300},
     "severity": "URGENT",
+    # Proje 3 (CR-10): doktor yalnızca atandığı hastaya özel kural yazar; genel kurallar sistem eşiğidir.
+    "patient_id": PATIENT,
 }
 
 
@@ -251,3 +253,88 @@ def test_only_activated_rule_produces_alert(client, db, doctor):
     client.post(f"/api/rules/{rule_id}/activate", headers=doctor)
     add_reading(212)
     assert alerts() == 1                     # ACTIVE: uyarı oluştu
+
+
+# ================================================================ Proje 3 (CR-10, D7, D8)
+def audit(db, action):
+    return db.execute(text("SELECT COUNT(*) FROM AuditLogs WHERE action_type = :a"), {"a": action}).scalar()
+
+
+def test_system_threshold_is_active_after_install(client, doctor):
+    """Kurulumdan sonra uyarı çalışsın diye seed'deki sistem eşiği aktif gelir."""
+    rules = client.get("/api/rules", params={"approval_status": "ACTIVE"}, headers=doctor).json()
+    system = [r for r in rules if r["is_system"]]
+    assert [r["rule_id"] for r in system] == [1] and system[0]["patient_id"] is None
+
+
+def test_doctor_cannot_create_general_rule(client, db, doctor):
+    before = audit(db, "ACCESS_DENIED")
+    r = create(client, doctor, patient_id=None)
+    assert r.status_code == 403 and "sistem eşikleridir" in r.json()["detail"]
+    assert audit(db, "ACCESS_DENIED") == before + 1
+
+
+@pytest.mark.parametrize("action, body", [
+    ("validate", {"source_reference": "Test kaynak"}),
+    ("activate", None),
+    ("retire", None),
+    ("publish", {"source_reference": "Test kaynak"}),
+    ("versions", {"condition_params": {"operator": ">=", "value": 200}, "severity": "WARNING"}),
+])
+def test_doctor_cannot_change_system_rule(client, db, doctor, action, body):
+    r = client.post(f"/api/rules/1/{action}", json=body, headers=doctor)
+    assert r.status_code == 403, r.text
+    assert db.execute(text("SELECT approval_status FROM AlertRules WHERE rule_id = 1")).scalar() == "ACTIVE"
+
+
+def test_publish_in_one_step_keeps_lifecycle_records(client, db, doctor):
+    rule_id = create(client, doctor).json()["rule_id"]
+    r = client.post(f"/api/rules/{rule_id}/publish", json={"source_reference": "Hekim kararı, 01.01.2027"},
+                    headers=doctor)
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["approval_status"] == "ACTIVE" and out["approved_by_user_id"] == SEED_USERS["doktor"][0]
+    assert out["source_reference"] == "Hekim kararı, 01.01.2027" and out["is_system"] is False
+    assert audit(db, "RULE_VALIDATED") == 1 and audit(db, "RULE_ACTIVATED") == 1
+    assert client.post(f"/api/rules/{rule_id}/publish", json={"source_reference": "tekrar"},
+                       headers=doctor).status_code == 409
+
+
+def test_publish_needs_source(client, doctor):
+    rule_id = create(client, doctor).json()["rule_id"]
+    assert client.post(f"/api/rules/{rule_id}/publish", json={"source_reference": " "},
+                       headers=doctor).status_code == 422
+
+
+def test_create_and_publish_in_same_request(client, db, doctor):
+    r = create(client, doctor, name="TEST - Tek adımda yayın", publish_source_reference="Hekim kararı")
+    assert r.status_code == 201, r.text
+    assert r.json()["approval_status"] == "ACTIVE"
+    assert create(client, doctor, name="TEST - Kaynaksız", publish_source_reference="  ").status_code == 422
+    assert db.execute(text("SELECT COUNT(*) FROM AlertRules WHERE name = 'TEST - Kaynaksız'")).scalar() == 0
+
+
+def test_published_patient_rule_triggers_alert_only_for_that_patient(client, db, doctor):
+    create(client, doctor, name="TEST - Hastaya özel SpO2", reading_type="SPO2",
+           condition_params={"operator": "<", "value": 92}, severity="URGENT", publish_source_reference="Hekim kararı")
+    reading_id = db.execute(
+        text("INSERT INTO HealthReadings (patient_id, entered_by_user_id, reading_type, value_primary, unit, "
+             "measured_at, source) VALUES (1, 3, 'SPO2', 90, '%', UTC_TIMESTAMP(), 'MANUAL')")
+    ).lastrowid
+    alerts = evaluate_reading(db, reading_id)
+    assert len(alerts) == 1
+
+
+def test_unassigned_doctor_cannot_publish(client, db, auth_header, doctor):
+    rule_id = create(client, doctor).json()["rule_id"]
+    other = auth_header(make_unassigned_doctor(db))
+    assert client.post(f"/api/rules/{rule_id}/publish", json={"source_reference": "x kaynak"},
+                       headers=other).status_code == 403
+
+
+def test_templates_have_no_threshold_values(client, doctor, auth_header):
+    t = client.get("/api/rules/templates", headers=doctor).json()
+    assert {x["key"] for x in t} >= {"glucose_high", "bp_high", "spo2_low", "glucose_trend"}
+    assert all("value" not in x for x in t)          # eşik değerini doktor girer
+    for who in ("hasta", "bakici", "yonetici"):
+        assert client.get("/api/rules/templates", headers=auth_header(SEED_USERS[who])).status_code == 403
