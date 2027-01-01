@@ -6,6 +6,19 @@ POST /api/rules/{rule_id}/validate   -> klinik onay (DRAFT -> CLINICALLY_VALIDAT
 POST /api/rules/{rule_id}/activate   -> devreye al (CLINICALLY_VALIDATED -> ACTIVE)
 POST /api/rules/{rule_id}/retire     -> emekliye ayır (-> RETIRED)
 POST /api/rules/{rule_id}/versions   -> kuralı değiştir: yeni sürüm (DRAFT) oluşturur (FR-27, BR-16)
+POST /api/rules/{rule_id}/publish    -> Proje 3 (CR-10): "Kaynakla onayla ve yayınla" (DRAFT -> ACTIVE tek adım)
+GET  /api/rules/templates            -> Proje 3 (CR-10): hazır kural şablonları (değer ve kaynak doktordan)
+
+Proje 3 (CR-10, D7, D8):
+- Genel kurallar (patient_id boş) SİSTEM EŞİKLERİDİR: kurulumla birlikte gelir
+  (db/seed.sql), doktor okur ama oluşturamaz, değiştiremez, onaylayamaz, kaldıramaz (403).
+  Önceden bir doktorun genel kuralı değiştirmesi başka doktorların hastalarını etkiliyordu.
+- Doktor yalnızca ATANDIĞI hastaya özel sınır yazar; bunu hasta dosyasının
+  "Bu hastanın sınırları" sekmesinden yapar.
+- "Kaynakla onayla ve yayınla" kullanıcıya tek adım görünür; arka planda durum geçişleri
+  (DRAFT -> CLINICALLY_VALIDATED -> ACTIVE) ve denetim kayıtları aynen yazılır.
+- Şablonlar yalnızca kuralın yapısını (ölçüm türü, tür, operatör, önem) doldurur; eşik
+  değerini ve klinik kaynağı doktor girer. Sistem klinik eşik önermez.
 
 Kurallar (Toplantı 1, karar 9-10-12):
 - Yalnızca DOKTOR kural oluşturur, onaylar ve aktifleştirir. YÖNETİCİ kuralları okur ve
@@ -19,7 +32,7 @@ Kurallar (Toplantı 1, karar 9-10-12):
   kendi kuralını onaylayabilir.
 - MVP'de yalnızca THRESHOLD ve TREND türleri oluşturulabilir.
 - Hastaya özel kural (patient_id dolu) yalnızca o hastaya ATANMIŞ doktor tarafından
-  oluşturulur ve yönetilir. Sistem geneli kuralı (patient_id boş) her doktor yönetir.
+  oluşturulur ve yönetilir. (Proje 3 öncesinde genel kuralı her doktor yönetiyordu.)
 - Sürümleme (FR-27, BR-16): mevcut kural düzenlenmez; değişiklik aynı ad ve hasta için
   sürüm numarası bir artırılmış yeni bir DRAFT kayıt oluşturur ve aynı onay akışından geçer.
   Yeni sürüm ACTIVE olunca eski ACTIVE sürüm otomatik RETIRED olur. Eski uyarılar
@@ -83,6 +96,8 @@ class RuleCreate(BaseModel):
     condition_params: dict
     severity: Severity
     patient_id: int | None = Field(default=None, gt=0)
+    # Proje 3: verilirse kural aynı istekte onaylanıp yayınlanır (DRAFT -> ACTIVE)
+    publish_source_reference: str | None = Field(default=None, max_length=300)
 
     @field_validator("name")
     @classmethod
@@ -136,6 +151,43 @@ class RuleOut(BaseModel):
     approved_by_name: str | None
     created_at: datetime
     approved_at: datetime | None
+    is_system: bool = False          # genel kural = sistem eşiği (Proje 3, CR-10)
+
+
+class RuleTemplate(BaseModel):
+    key: str
+    title: str
+    reading_type: str
+    rule_kind: str
+    operator: str | None = None
+    field: str | None = None
+    n: int | None = None
+    direction: str | None = None
+    severity: str
+    hint: str
+
+
+# Proje 3 (D8): yalnızca yapı; eşik değeri ve kaynak doktordan gelir.
+TEMPLATES: list[RuleTemplate] = [
+    RuleTemplate(key="glucose_high", title="Kan şekeri yüksek", reading_type="GLUCOSE", rule_kind="THRESHOLD",
+                 operator=">=", severity="WARNING", hint="Bu hasta için üst sınırı (mg/dL) girin."),
+    RuleTemplate(key="glucose_low", title="Kan şekeri düşük", reading_type="GLUCOSE", rule_kind="THRESHOLD",
+                 operator="<=", severity="URGENT", hint="Bu hasta için alt sınırı (mg/dL) girin."),
+    RuleTemplate(key="bp_high", title="Büyük tansiyon yüksek", reading_type="BP", rule_kind="THRESHOLD",
+                 operator=">=", field="primary", severity="WARNING", hint="Sistolik üst sınırı (mmHg) girin."),
+    RuleTemplate(key="bp_low", title="Büyük tansiyon düşük", reading_type="BP", rule_kind="THRESHOLD",
+                 operator="<=", field="primary", severity="WARNING", hint="Sistolik alt sınırı (mmHg) girin."),
+    RuleTemplate(key="spo2_low", title="Oksijen doygunluğu düşük", reading_type="SPO2", rule_kind="THRESHOLD",
+                 operator="<", severity="URGENT", hint="SpO₂ alt sınırını (%) girin."),
+    RuleTemplate(key="hr_high", title="Nabız yüksek", reading_type="HEART_RATE", rule_kind="THRESHOLD",
+                 operator=">", severity="WARNING", hint="Nabız üst sınırını (atım/dk) girin."),
+    RuleTemplate(key="temp_high", title="Ateş", reading_type="TEMPERATURE", rule_kind="THRESHOLD",
+                 operator=">=", severity="WARNING", hint="Vücut sıcaklığı üst sınırını (°C) girin."),
+    RuleTemplate(key="glucose_trend", title="Kan şekeri art arda artıyor", reading_type="GLUCOSE", rule_kind="TREND",
+                 n=3, direction="increasing", severity="INFO", hint="Kaç ölçüm art arda artarsa uyarı versin?"),
+    RuleTemplate(key="weight_trend", title="Kilo art arda artıyor", reading_type="WEIGHT", rule_kind="TREND",
+                 n=3, direction="increasing", severity="INFO", hint="Kaç ölçüm art arda artarsa uyarı versin?"),
+]
 
 
 # ---------------------------------------------------------------- yardımcılar
@@ -164,6 +216,7 @@ def _to_out(row) -> RuleOut:
     params = data["condition_params"]
     if isinstance(params, (str, bytes)):
         data["condition_params"] = json.loads(params)
+    data["is_system"] = data["patient_id"] is None
     return RuleOut(**data)
 
 
@@ -184,7 +237,12 @@ def _is_assigned_doctor(db: Session, doctor_user_id: int, patient_id: int) -> bo
     ).first() is not None
 
 
-def _deny(db: Session, request: Request, user: CurrentUser, patient_id: int | None, reason: str) -> HTTPException:
+SYSTEM_RULE_MSG = ("Genel kurallar sistem eşikleridir ve doktorlar tarafından değiştirilemez. "
+                   "Hastanıza özel sınırı hasta dosyasındaki \"Bu hastanın sınırları\" sekmesinden yazın.")
+
+
+def _deny(db: Session, request: Request, user: CurrentUser, patient_id: int | None, reason: str,
+          message: str = "Bu hastanın kuralları için yetkiniz yok.") -> HTTPException:
     """Atanmamış doktorun hastaya özel kurala erişimi: 403 + ACCESS_DENIED kaydı (BR-31)."""
     log_action(
         db, "ACCESS_DENIED", "DENIED", user_id=user.user_id, patient_id=patient_id,
@@ -192,7 +250,7 @@ def _deny(db: Session, request: Request, user: CurrentUser, patient_id: int | No
         details=f"{request.method} {request.url.path} ({reason})",
     )
     db.commit()
-    return HTTPException(status.HTTP_403_FORBIDDEN, "Bu hastanın kuralları için yetkiniz yok.")
+    return HTTPException(status.HTTP_403_FORBIDDEN, message)
 
 
 def _get_rule_for_update(db: Session, request: Request, user: CurrentUser, rule_id: int):
@@ -202,7 +260,9 @@ def _get_rule_for_update(db: Session, request: Request, user: CurrentUser, rule_
     ).mappings().first()
     if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Kural bulunamadı.")
-    if row["patient_id"] is not None and not _is_assigned_doctor(db, user.user_id, row["patient_id"]):
+    if row["patient_id"] is None:
+        raise _deny(db, request, user, None, "sistem eşiği doktor tarafından değiştirilemez", SYSTEM_RULE_MSG)
+    if not _is_assigned_doctor(db, user.user_id, row["patient_id"]):
         raise _deny(db, request, user, row["patient_id"], "atanmamış doktor")
     return row
 
@@ -235,6 +295,12 @@ def list_rules(
     return [_to_out(r) for r in rows]
 
 
+@router.get("/templates", response_model=list[RuleTemplate])
+def rule_templates(_: CurrentUser = Depends(require_role(Role.DOKTOR))):
+    """Hazır kural şablonları (D8). Eşik değeri ve kaynak içermez."""
+    return TEMPLATES
+
+
 @router.post("", response_model=RuleOut, status_code=status.HTTP_201_CREATED)
 def create_rule(
     body: RuleCreate,
@@ -242,7 +308,15 @@ def create_rule(
     doctor: CurrentUser = Depends(require_role(Role.DOKTOR)),
     db: Session = Depends(get_db),
 ):
-    """Yeni kural her zaman DRAFT ve sürüm 1 olarak açılır."""
+    """Yeni kural DRAFT ve sürüm 1 olarak açılır; publish_source_reference verilirse aynı
+    istekte onaylanıp yayınlanır (Proje 3). Yalnızca atanmış hastaya özel kural yazılır."""
+    if body.patient_id is None:
+        raise _deny(db, request, doctor, None, "genel kural: sistem eşiklerini doktor değiştiremez", SYSTEM_RULE_MSG)
+    source = None
+    if body.publish_source_reference is not None:
+        source = body.publish_source_reference.strip()
+        if len(source) < 3:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Kaynak bilgisi zorunludur (en az 3 karakter).")
     if body.patient_id is not None:
         exists = db.execute(
             text("SELECT 1 FROM Patients WHERE patient_id = :pid"), {"pid": body.patient_id}
@@ -281,6 +355,11 @@ def create_rule(
         entity_type="AlertRules", entity_id=rule_id, ip_address=_ip(request),
         details=f"{body.reading_type} {body.rule_kind} {body.severity} -> DRAFT",
     )
+    if source is not None:
+        rule = {"rule_id": rule_id, "patient_id": body.patient_id, "approval_status": "DRAFT"}
+        _do_validate(db, request, doctor, rule, source)
+        rule["approval_status"] = "CLINICALLY_VALIDATED"
+        _do_activate(db, request, doctor, rule)
     db.commit()
     return _load(db, rule_id)
 
@@ -295,6 +374,13 @@ def validate_rule(
 ):
     """Klinik onay: onaylayan doktor ve kaynak bilgisi kaydedilir."""
     rule = _get_rule_for_update(db, request, doctor, rule_id)
+    _do_validate(db, request, doctor, rule, body.source_reference)
+    db.commit()
+    return _load(db, rule_id)
+
+
+def _do_validate(db: Session, request: Request, doctor: CurrentUser, rule, source: str) -> None:
+    rule_id = rule["rule_id"]
     if rule["approval_status"] != "DRAFT":
         raise HTTPException(
             status.HTTP_409_CONFLICT,
@@ -309,15 +395,13 @@ def validate_rule(
             WHERE rule_id = :id
             """
         ),
-        {"uid": doctor.user_id, "src": body.source_reference, "id": rule_id},
+        {"uid": doctor.user_id, "src": source, "id": rule_id},
     )
     log_action(
         db, "RULE_VALIDATED", "SUCCESS", user_id=doctor.user_id, patient_id=rule["patient_id"],
         entity_type="AlertRules", entity_id=rule_id, ip_address=_ip(request),
         details="DRAFT -> CLINICALLY_VALIDATED",
     )
-    db.commit()
-    return _load(db, rule_id)
 
 
 @router.post("/{rule_id}/activate", response_model=RuleOut)
@@ -329,6 +413,13 @@ def activate_rule(
 ):
     """Yalnızca klinik onaylı kural devreye alınır; taslaktan doğrudan ACTIVE olmaz."""
     rule = _get_rule_for_update(db, request, doctor, rule_id)
+    _do_activate(db, request, doctor, rule)
+    db.commit()
+    return _load(db, rule_id)
+
+
+def _do_activate(db: Session, request: Request, doctor: CurrentUser, rule) -> None:
+    rule_id = rule["rule_id"]
     if rule["approval_status"] != "CLINICALLY_VALIDATED":
         raise HTTPException(
             status.HTTP_409_CONFLICT,
@@ -359,6 +450,22 @@ def activate_rule(
         entity_type="AlertRules", entity_id=rule_id, ip_address=_ip(request),
         details="CLINICALLY_VALIDATED -> ACTIVE",
     )
+
+
+@router.post("/{rule_id}/publish", response_model=RuleOut)
+def publish_rule(
+    rule_id: int,
+    body: ValidateRequest,
+    request: Request,
+    doctor: CurrentUser = Depends(require_role(Role.DOKTOR)),
+    db: Session = Depends(get_db),
+):
+    """Proje 3 (CR-10): "Kaynakla onayla ve yayınla". Doktora tek adım görünür; arka planda
+    DRAFT -> CLINICALLY_VALIDATED -> ACTIVE geçişleri ve denetim kayıtları aynen yazılır."""
+    rule = dict(_get_rule_for_update(db, request, doctor, rule_id))
+    _do_validate(db, request, doctor, rule, body.source_reference)
+    rule["approval_status"] = "CLINICALLY_VALIDATED"
+    _do_activate(db, request, doctor, rule)
     db.commit()
     return _load(db, rule_id)
 
