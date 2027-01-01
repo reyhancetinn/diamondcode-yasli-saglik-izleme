@@ -1,12 +1,61 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ApiError, apiGet, type AdminDashboardData, type Role } from '../api/client'
+import { ApiError, apiGet, type AdminDashboardData, type AssignmentOptions, type DoctorAssignment, type Role } from '../api/client'
 import { ROLE_LABELS } from '../auth/roles'
 
-// B3: Yönetici paneli (FR-43). Diamond Code kararı: yalnızca kullanıcı sayıları, bekleyen hesaplar,
+import { unassignedPatients } from '../api/unassignedPatients'
+
+// B3: Yönetici paneli (FR-43). Diamond Code kararı: yalnızca hesap ve atama bilgileri, bekleyen hesaplar,
 // başarısız girişler ve yedek durumu. Uyarı sayısı ve hiçbir sağlık verisi gösterilmez (BR-27).
 
 const ROLES: Role[] = ['HASTA', 'DOKTOR', 'BAKICI', 'YONETICI']
+
+function UnassignedCard() {
+  const [patients, setPatients] = useState<AssignmentOptions['patients'] | null>(null)
+  const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+
+  useEffect(() => {
+    let active = true
+    Promise.all([
+      apiGet<AssignmentOptions>('/admin/assignments/options'),
+      apiGet<DoctorAssignment[]>('/admin/assignments?only_active=true'),
+    ]).then(([options, rows]) => {
+      if (active) setPatients(unassignedPatients(options, rows))
+    }).catch(() => { if (active) setFailed(true) })
+    return () => { active = false }
+  }, [attempt])
+
+  return (
+    <section aria-labelledby="no-doctor" className={patients?.length ? 'stat-card stat-warn' : 'stat-card'}>
+      <span className="stat-label" id="no-doctor">Doktoru olmayan hastalar</span>
+      {failed ? (
+        <>
+          <p role="alert">Atama bilgileri yüklenemedi.</p>
+          <button type="button" className="btn btn-light" onClick={() => {
+            setFailed(false)
+            setAttempt(n => n + 1)
+          }}>Tekrar dene</button>
+        </>
+      ) : !patients ? <span>Yükleniyor…</span> : (
+        <>
+          <strong className="stat-value">{patients.length}</strong>
+          {patients.length === 0 ? <span>Atama bekleyen hasta yok.</span> : (
+            <>
+              <details>
+                <summary>İsimleri göster</summary>
+                <ul className="stat-list" style={{ maxHeight: '12rem', overflow: 'auto', overflowWrap: 'anywhere' }}>
+                  {patients.map(p => <li key={p.patient_id}>{p.full_name}</li>)}
+                </ul>
+              </details>
+              <Link to="/yonetici/doktor-atamalari?doktorsuz=1">Doktor ata →</Link>
+            </>
+          )}
+        </>
+      )}
+    </section>
+  )
+}
 
 export default function AdminDashboardPage() {
   const [data, setData] = useState<AdminDashboardData | null>(null)
@@ -31,6 +80,7 @@ export default function AdminDashboardPage() {
       <h2>Yönetici paneli</h2>
 
       <div className="stat-grid">
+        <UnassignedCard />
         <div className="stat-card">
           <span className="stat-label">Aktif kullanıcı</span>
           <strong className="stat-value">{data.total_active_users}</strong>
