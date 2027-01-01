@@ -323,12 +323,24 @@ export type RuleCreate = {
   patient_id?: number | null
 }
 
-// ---------------------------------------------------------------- Uyarı Merkezi (D3/D4 · DC-13)
+// ---------------------------------------------------------------- Uyarı Merkezi (D3/D4 · DC-13; Proje 3)
+export type ResolutionAction =
+  | 'PATIENT_CALLED'
+  | 'MEDICATION_ADJUSTED'
+  | 'APPOINTMENT_GIVEN'
+  | 'REFERRED_EMERGENCY'
+  | 'FALSE_ALARM'
+  | 'OTHER'
+  | 'READING_VOIDED' // sistem kapatır: tetikleyen ölçüm iptal edildi (CR-12); doktor seçemez
+
+export type AlertSeenBy = { user_id: number; full_name: string; role: Role; seen_at: string }
+
 export type AlertDetail = AlertItem & {
   patient_id: number
   patient_name: string
   rule_id: number
-  rule_name: string
+  /** Yalnızca doktora dolu gelir; hasta ve bakıcıya teknik kural adı gösterilmez. */
+  rule_name: string | null
   reading_type: ReadingType
   occurrence_count: number
   generated_at: string
@@ -339,10 +351,30 @@ export type AlertDetail = AlertItem & {
   reviewed_by_name: string | null
   reviewed_at: string | null
   review_note: string | null
+  resolution_action: ResolutionAction | null
+  /** "Gördüm" kişiye göre tutulur (Proje 3, B3) */
+  seen_by_me: boolean
+  seen_by: AlertSeenBy[]
+  /** Doktor henüz ele almadı */
+  waiting_doctor: boolean
+  /** "Kendimi kötü hissediyorum" bildirildiyse en son zamanı */
+  unwell_reported_at: string | null
+  /** Aranacak numaralar: yakın ve doktor hastanın telefonunu, hasta ve yakın acil durum kişisini görür */
+  patient_phone: string | null
+  emergency_contact_name: string | null
+  emergency_contact_phone: string | null
+  can_report_unwell: boolean
   can_acknowledge: boolean
+  can_take: boolean
   can_review: boolean
   can_resolve: boolean
 }
+
+/** GET /api/alerts/summary: menü rozeti (D5) */
+export type AlertSummary = { open: number; urgent: number; unseen: number; needs_action: number; badge: number }
+
+/** Uyarı listesi değiştiğinde (Gördüm / Ele al / Kapat) rozetin hemen yenilenmesi için yayınlanır. */
+export const ALERTS_CHANGED_EVENT = 'dc-alerts-changed'
 
 // ---------------------------------------------------------------- doktor ataması (B2 · DC-14)
 export type DoctorAssignment = {
@@ -372,6 +404,7 @@ export type DoctorDashboardData = {
     awaiting_review: number
     under_review: number
     active_rules: number
+    labs_awaiting_comment: number
   }
   patients: {
     patient_id: number
@@ -389,5 +422,62 @@ export type DoctorDashboardData = {
       unit: string
       measured_at: string
     } | null
+    last_values: LastValue[]
+    labs_awaiting_comment: number
+  }[]
+  pending_labs: PendingLab[]
+}
+
+// Proje 3 (D2): kartta her ölçüm türünün son değeri; o türde açık uyarı varsa flagged
+export type LastValue = {
+  reading_type: ReadingType
+  value_primary: number
+  value_secondary: number | null
+  unit: string
+  measured_at: string
+  flagged: boolean
+}
+
+// Proje 3 (D6): yorum bekleyen tahlil
+export type PendingLab = {
+  lab_id: number
+  patient_id: number
+  patient_name: string
+  test_name: string
+  result_value: number
+  unit: string
+  ref_range_low: number | null
+  ref_range_high: number | null
+  out_of_range: boolean
+  collected_at: string
+}
+
+// Proje 3 (D1): hasta dosyası özeti (yalnızca atanmış doktor)
+export type PatientFileData = {
+  patient_id: number
+  full_name: string
+  birth_date: string
+  age: number
+  gender: string | null
+  height_cm: number
+  phone: string | null
+  emergency_contact_name: string | null
+  emergency_contact_phone: string | null
+  assigned_since: string
+  last_values: LastValue[]
+  open_alerts: number
+  urgent_alerts: number
+  awaiting_review: number
+  unwell_reported: boolean
+  labs_awaiting_comment: number
+  recent_labs: PendingLab[]
+  patient_rules_active: number
+  caregivers: {
+    full_name: string
+    phone: string | null
+    can_view_readings: boolean
+    can_view_labs: boolean
+    can_receive_alerts: boolean
+    can_enter_readings: boolean
   }[]
 }

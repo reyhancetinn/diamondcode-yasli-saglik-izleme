@@ -18,7 +18,7 @@ USE diamondcode;
 
 -- Yeniden çalıştırılabilir olması için (geliştirme ortamı) ters sırada düşür:
 SET FOREIGN_KEY_CHECKS = 0;
-DROP TABLE IF EXISTS AuditLogs, Reports, Alerts, AlertRules, LaboratoryResults,
+DROP TABLE IF EXISTS AuditLogs, Reports, AlertSeen, Alerts, AlertRules, LaboratoryResults,
   ECGRecords, HealthReadings, PatientAssignments, Doctors, Patients, Users, Roles;
 SET FOREIGN_KEY_CHECKS = 1;
 
@@ -227,6 +227,10 @@ CREATE TABLE Alerts (
   acknowledged_at         DATETIME NULL,
   reviewed_at             DATETIME NULL,
   review_note             TEXT NULL,
+  -- Proje 3 (B3/D3): doktorun kapatırken seçtiği aksiyon
+  resolution_action       ENUM('PATIENT_CALLED','MEDICATION_ADJUSTED','APPOINTMENT_GIVEN',
+                               'REFERRED_EMERGENCY','FALSE_ALARM','OTHER',
+                               'READING_VOIDED') NULL,  -- READING_VOIDED: tetikleyen ölçüm iptal edildi (sistem kapatır, CR-12)
   CONSTRAINT fk_al_patient FOREIGN KEY (patient_id)              REFERENCES Patients(patient_id),
   CONSTRAINT fk_al_rule    FOREIGN KEY (rule_id)                 REFERENCES AlertRules(rule_id),
   CONSTRAINT fk_al_trig    FOREIGN KEY (triggering_reading_id)   REFERENCES HealthReadings(reading_id),
@@ -236,6 +240,17 @@ CREATE TABLE Alerts (
   -- BR-18: aynı hasta+kural için en fazla bir aktif (RESOLVED olmayan) uyarı -> uygulama katmanında denetlenir.
 ) ENGINE=InnoDB;
 CREATE INDEX idx_al_patient_status ON Alerts (patient_id, status);
+
+-- Proje 3 (B3/D3): "Gördüm" kişiye göre tutulur. Hasta veya bakıcının "Gördüm"ü
+-- uyarının durumunu değiştirmez; doktorun listesinde uyarı "işlem bekliyor" kalır.
+CREATE TABLE AlertSeen (
+  alert_id  BIGINT NOT NULL,
+  user_id   INT NOT NULL,
+  seen_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (alert_id, user_id),
+  CONSTRAINT fk_as_alert FOREIGN KEY (alert_id) REFERENCES Alerts(alert_id),
+  CONSTRAINT fk_as_user  FOREIGN KEY (user_id)  REFERENCES Users(user_id)
+) ENGINE=InnoDB;
 
 -- 11) Reports (MVP'de temel; AI_SUMMARY ertelendi) ------------------
 CREATE TABLE Reports (
