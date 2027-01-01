@@ -145,7 +145,6 @@ def require_role(*allowed_roles: str):
 # yalnızca bu listedeki adlar kabul edilir.
 CAREGIVER_PERMISSIONS = (
     "can_view_readings",
-    "can_view_ecg",
     "can_view_labs",
     "can_receive_alerts",
     "can_enter_readings",

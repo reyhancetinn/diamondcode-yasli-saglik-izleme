@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { matchesPatientLink } from './patientLink'
 import {
   ApiError, apiGet, apiPost,
   type AccessiblePatient, type Reading, type ReadingCreated, type ReadingType,
@@ -89,7 +90,8 @@ export default function ReadingsPage({ patientId: fixedPatientId }: { patientId?
         // Doktor panelinden gelindiyse (?hasta=ID) o hasta seçili açılır (G2).
         const wanted = fixedPatientId ?? Number(new URLSearchParams(window.location.search).get('hasta'))
         const preselect = list.find((p) => p.patient_id === wanted) ?? list[0]
-        if (preselect) setPatientId(preselect.patient_id)
+        const valid = preselect && matchesPatientLink(window.location.search, preselect.patient_id)
+        setPatientId(valid ? preselect.patient_id : null)
       })
       .catch((err) => setError(err instanceof ApiError ? err.message : 'Hasta listesi yüklenemedi.'))
   }, [fixedPatientId])
@@ -203,6 +205,14 @@ export default function ReadingsPage({ patientId: fixedPatientId }: { patientId?
       : undefined
 
   if (patients === null && !error) return <p>Yükleniyor…</p>
+  if (patients === null) return <p className="alert alert-error" role="alert">{error}</p>
+  if (patientId === null && new URLSearchParams(window.location.search).has('hasta')) {
+    return (
+      <p className="alert alert-error" role="alert">
+        Bu hastaya erişilemiyor. Panelinizden geçerli bir hasta seçin.
+      </p>
+    )
+  }
   if (patients && patients.length === 0)
     return (
       <section>
