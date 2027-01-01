@@ -212,7 +212,12 @@ def authenticate(db: Session, email: str, password: str, ip: str | None) -> dict
 # ---------------------------------------------------------------- uç noktalar
 @router.post("/register", response_model=RegisterResponse, status_code=status.HTTP_201_CREATED)
 def register(body: RegisterRequest, request: Request, db: Session = Depends(get_db)):
-    """Yeni hesap açar. Hesap pasiftir; yönetici onayladığında aktif olur."""
+    """Yeni hesap açar.
+
+    CR-08: Yalnızca doktor hesabı yönetici onayına tabidir (ruhsat kontrolü); pasif açılır.
+    Hasta ve bakıcı (yakın) hesabı kayıttan hemen sonra kullanılabilir.
+    """
+    needs_approval = body.role == "DOKTOR"
     if db.execute(text("SELECT 1 FROM Users WHERE email = :e"), {"e": body.email}).first():
         raise HTTPException(status.HTTP_409_CONFLICT, "Bu e-posta adresiyle kayıtlı bir hesap var.")
 
@@ -227,7 +232,7 @@ def register(body: RegisterRequest, request: Request, db: Session = Depends(get_
         text(
             """
             INSERT INTO Users (role_id, email, password_hash, full_name, phone, is_active)
-            VALUES (:role_id, :email, :hash, :name, :phone, 0)
+            VALUES (:role_id, :email, :hash, :name, :phone, :active)
             """
         ),
         {
@@ -236,6 +241,7 @@ def register(body: RegisterRequest, request: Request, db: Session = Depends(get_
             "hash": hash_password(body.password),
             "name": body.full_name.strip(),
             "phone": body.phone,
+            "active": 0 if needs_approval else 1,
         },
     )
     user_id = result.lastrowid
@@ -270,7 +276,12 @@ def register(body: RegisterRequest, request: Request, db: Session = Depends(get_
     )
     db.commit()
 
-    return RegisterResponse(user_id=user_id, message="Kaydınız alındı. Hesabınız yönetici onayından sonra aktif olacak.")
+    message = (
+        "Kaydınız alındı. Ruhsat bilgileriniz kontrol edildikten sonra yönetici hesabınızı açacak."
+        if needs_approval
+        else "Kaydınız tamamlandı. Şimdi giriş yapabilirsiniz."
+    )
+    return RegisterResponse(user_id=user_id, message=message)
 
 
 @router.post("/login", response_model=LoginResponse)

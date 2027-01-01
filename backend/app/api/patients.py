@@ -20,7 +20,7 @@ from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.api.deps import CurrentUser, get_current_user
+from app.api.deps import CurrentUser, Role, get_current_user, require_role
 from app.db.session import get_db
 
 router = APIRouter(prefix="/patients", tags=["patients"])
@@ -79,3 +79,33 @@ def list_accessible_patients(
             )
         )
     return out
+
+
+class AssignedDoctor(BaseModel):
+    full_name: str
+    specialty: str | None
+    institution: str | None
+
+
+@router.get("/me/doctors", response_model=list[AssignedDoctor])
+def my_doctors(
+    user: CurrentUser = Depends(require_role(Role.HASTA)),
+    db: Session = Depends(get_db),
+):
+    """Hastanın kendi aktif doktorları. Kişisel iletişim bilgilerini döndürmez."""
+    return db.execute(
+        text("""
+            SELECT u.full_name, d.specialty, d.institution
+            FROM Users u
+            JOIN Roles r ON r.role_id = u.role_id AND r.role_name = 'DOKTOR'
+            LEFT JOIN Doctors d ON d.user_id = u.user_id
+            WHERE u.is_active = 1 AND EXISTS (
+                SELECT 1 FROM PatientAssignments a
+                JOIN Patients p ON p.patient_id = a.patient_id
+                WHERE p.user_id = :uid AND a.assignee_user_id = u.user_id
+                  AND a.assignment_type = 'DOCTOR' AND a.status = 'ACTIVE'
+            )
+            ORDER BY u.full_name, u.user_id
+        """),
+        {"uid": user.user_id},
+    ).mappings().all()
