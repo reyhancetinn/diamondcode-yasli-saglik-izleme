@@ -160,7 +160,7 @@ export default function PatientFilePage() {
             <h2>Bu hastanın sınırları</h2>
             <p>
               Bu hastaya özel <strong>{data.patient_rules_active}</strong> aktif kural var.
-              Genel kurallar da bu hastaya uygulanır.
+              Sistem eşikleri de bu hastaya uygulanır.
             </p>
             <button type="button" className="btn btn-light btn-small" onClick={() => setParams({ sekme: 'sinirlar' })}>
               Kuralları gör / düzenle
