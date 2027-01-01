@@ -240,3 +240,39 @@ def test_double_void_is_conflict(client, auth_header):
 def test_void_unknown_reading_is_404(client, auth_header):
     r = client.post("/api/readings/999999/void", headers=auth_header(SEED_USERS["hasta"]), json={"reason": "x"})
     assert r.status_code == 404
+
+
+# --------------------------------------------------------------- Proje 3 · İ-5 hızlı giriş
+def test_quick_entry_without_time_is_saved_as_now(client, auth_header, db):
+    # Panelden hızlı girişte tarih gönderilmez; backend "şimdi"yi (UTC) yazar.
+    before = datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)
+    r = _post(client, auth_header(SEED_USERS["hasta"]),
+              {"reading_type": "GLUCOSE", "value_primary": 118, "unit": "mg/dL", "context_tag": "aclik"})
+    assert r.status_code == 201, r.text
+    saved = datetime.fromisoformat(r.json()["measured_at"]).replace(tzinfo=None)
+    assert before - timedelta(seconds=1) <= saved <= datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(seconds=1)
+    tag = db.execute(text("SELECT context_tag FROM HealthReadings WHERE reading_id = :i"),
+                     {"i": r.json()["reading_id"]}).scalar()
+    assert tag == "aclik"
+
+
+def test_bp_and_pulse_from_same_device_are_two_readings(client, auth_header):
+    # Tansiyon aletinin gösterdiği nabız, aynı anda ayrı bir nabız ölçümü olarak kaydedilir.
+    h = auth_header(SEED_USERS["hasta"])
+    bp = _post(client, h, {"reading_type": "BP", "value_primary": 130, "value_secondary": 85, "unit": "mmHg"})
+    hr = _post(client, h, {"reading_type": "HEART_RATE", "value_primary": 72, "unit": "bpm"})
+    assert bp.status_code == 201 and hr.status_code == 201, (bp.text, hr.text)
+
+
+def test_out_of_range_message_is_turkish(client, auth_header):
+    # Proje 3: hata mesajında İngilizce kod (TEMPERATURE) değil Türkçe ad ve okunur sayı görünür.
+    h = auth_header(SEED_USERS["hasta"])
+    r = _post(client, h, {"reading_type": "TEMPERATURE", "value_primary": 55, "unit": "°C"})
+    assert r.status_code == 422
+    msg = r.json()["detail"]
+    assert "TEMPERATURE" not in msg
+    assert "Vücut ısısı 30–45 °C arasında olmalı (girilen: 55)" in msg
+
+    r = _post(client, h, {"reading_type": "BP", "value_primary": 140, "value_secondary": 20.5, "unit": "mmHg"})
+    assert r.status_code == 422
+    assert "Küçük tansiyon 30–200 mmHg arasında olmalı (girilen: 20,5)" in r.json()["detail"]

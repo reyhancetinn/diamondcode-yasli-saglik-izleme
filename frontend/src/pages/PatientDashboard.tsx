@@ -7,6 +7,7 @@ import {
 import { READING_LABELS, READING_ORDER } from '../api/readingTypes'
 import ReadingsChart from '../components/ReadingsChart'
 import PatientAlerts from '../components/PatientAlerts'
+import QuickReadingEntry from '../components/QuickReadingEntry'
 
 type Doctor = { full_name: string; specialty: string | null; institution: string | null }
 type Contact = { emergency_contact_name: string | null; emergency_contact_phone: string | null }
@@ -92,6 +93,14 @@ function PatientReadings() {
       .catch((err) => setError(err instanceof ApiError ? err.message : 'Ölçümler yüklenemedi.'))
   }, [])
 
+  // İ-5: hızlı girişten sonra kartlar ve grafik yenilenir.
+  function reload() {
+    if (!patient) return
+    apiGet<Reading[]>(`/patients/${patient.patient_id}/readings?days=7`)
+      .then(setReadings)
+      .catch(() => { /* kayıt başarılı; liste bir sonraki açılışta yenilenir */ })
+  }
+
   const active = useMemo(() => (readings ?? []).filter((r) => r.status === 'ACTIVE'), [readings])
   const latestByType = useMemo(() => {
     const map = new Map<ReadingType, Reading>()
@@ -108,10 +117,10 @@ function PatientReadings() {
     <section>
       <div className="dash-head">
         <h2>Son değerleriniz</h2>
-        <Link className="btn btn-primary btn-big" to="/olcumler">
-          + Yeni ölçüm gir
-        </Link>
       </div>
+      {patient.can_enter_readings && (
+        <p className="hint">Ölçüm girmek için ölçtüğünüz türün kartına dokunun; giriş kutusu kartların altında açılır.</p>
+      )}
 
       <div className="stat-grid">
         {READING_ORDER.map((t) => {
@@ -139,6 +148,12 @@ function PatientReadings() {
           )
         })}
       </div>
+
+      {patient.can_enter_readings ? (
+        <QuickReadingEntry patientId={patient.patient_id} type={type} onSaved={reload} />
+      ) : (
+        <p><Link className="btn btn-light btn-big" to="/olcumler">Ölçüm geçmişi</Link></p>
+      )}
 
       <h2>Son 7 gün · {READING_LABELS[type]}</h2>
       <ReadingsChart
