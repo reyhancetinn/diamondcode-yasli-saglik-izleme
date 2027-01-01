@@ -26,6 +26,7 @@ export const RESOLUTION_LABEL: Record<ResolutionAction, string> = {
   REFERRED_EMERGENCY: 'Acile yönlendirildi',
   FALSE_ALARM: 'Yanlış alarm',
   OTHER: 'Diğer',
+  READING_VOIDED: 'Ölçüm iptal edildi',
 }
 
 /**

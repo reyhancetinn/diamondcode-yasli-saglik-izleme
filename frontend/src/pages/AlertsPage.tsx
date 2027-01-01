@@ -24,7 +24,8 @@ import { useAuth } from '../auth/AuthContext'
 
 type Tab = 'action' | 'open' | 'closed'
 const POLL_MS = 30_000
-const ACTIONS = Object.keys(RESOLUTION_LABEL) as ResolutionAction[]
+// READING_VOIDED'u sistem yazar (ölçüm iptal edilince); doktorun seçenekleri arasında yok.
+const ACTIONS = (Object.keys(RESOLUTION_LABEL) as ResolutionAction[]).filter((k) => k !== 'READING_VOIDED')
 
 export default function AlertsPage() {
   const { user } = useAuth()
