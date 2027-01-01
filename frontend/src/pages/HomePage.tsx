@@ -62,7 +62,9 @@ export default function HomePage() {
               <Link className="btn btn-outline" to="/kayit">Kayıt ol</Link>
             </div>
           )}
-          {!user && <p className="home-note">Yeni hesaplar yönetici onayından sonra kullanılabilir.</p>}
+          {!user && (
+            <p className="home-note">Hasta ve yakın hesabı hemen açılır; doktor hesabı yönetici onayından sonra kullanılır.</p>
+          )}
         </div>
         <HeroIllustration />
       </section>

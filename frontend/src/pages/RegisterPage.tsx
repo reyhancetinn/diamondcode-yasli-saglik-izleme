@@ -127,10 +127,10 @@ export default function RegisterPage() {
   if (success) {
     return (
       <section className="form-card">
-        <h1>Kaydınız alındı</h1>
+        <h1>{form.role === 'DOKTOR' ? 'Kaydınız alındı' : 'Kaydınız tamamlandı'}</h1>
         <p className="alert alert-ok">{success}</p>
         <Link to="/giris" className="btn btn-primary">
-          Giriş sayfasına dön
+          {form.role === 'DOKTOR' ? 'Giriş sayfasına dön' : 'Giriş yap'}
         </Link>
       </section>
     )
@@ -156,7 +156,7 @@ export default function RegisterPage() {
               </label>
             ))}
           </div>
-          <p className="hint">Rolünüz yönetici onayı sırasında doğrulanır.</p>
+          <p className="hint">Hasta ve yakın hesabı hemen açılır. Doktor hesabı, ruhsat kontrolünden sonra yönetici tarafından açılır.</p>
         </fieldset>
 
         <label htmlFor="full_name">Ad soyad</label>
