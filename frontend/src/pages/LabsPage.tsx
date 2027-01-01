@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { matchesPatientLink } from './patientLink'
 import { ApiError, apiGet, apiPatch, apiPost, type AccessiblePatient, type LabResult } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
 
@@ -104,7 +105,8 @@ export default function LabsPage() {
         // Doktor panelinden gelindiyse (?hasta=ID) o hasta seçili açılır (G2).
         const wanted = Number(new URLSearchParams(window.location.search).get('hasta'))
         const preselect = list.find((p) => p.patient_id === wanted) ?? list[0]
-        if (preselect) setPatientId(preselect.patient_id)
+        const valid = preselect && matchesPatientLink(window.location.search, preselect.patient_id)
+        setPatientId(valid ? preselect.patient_id : null)
       })
       .catch((err) => setError(err instanceof ApiError ? err.message : 'Hasta listesi yüklenemedi.'))
     apiGet<SupportedTest[]>('/labs/tests')
@@ -198,6 +200,14 @@ export default function LabsPage() {
   }
 
   if (patients === null && !error) return <p>Yükleniyor…</p>
+  if (patients === null) return <p className="alert alert-error" role="alert">{error}</p>
+  if (patientId === null && new URLSearchParams(window.location.search).has('hasta')) {
+    return (
+      <p className="alert alert-error" role="alert">
+        Bu hastaya erişilemiyor. Panelinizden geçerli bir hasta seçin.
+      </p>
+    )
+  }
   if (patients && patients.length === 0)
     return (
       <section>
