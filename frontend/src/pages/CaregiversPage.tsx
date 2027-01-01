@@ -207,7 +207,7 @@ export default function CaregiversPage() {
             Ara
           </button>
         </div>
-        <p className="hint">Bakıcının sisteme kayıt olmuş ve yönetici tarafından onaylanmış olması gerekir.</p>
+        <p className="hint">Yakınınızın sisteme bakıcı hesabıyla kayıt olmuş olması gerekir.</p>
       </form>
       {searchError && <p className="alert alert-error" role="alert">{searchError}</p>}
 

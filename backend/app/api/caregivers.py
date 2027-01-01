@@ -11,8 +11,8 @@ Bakıcı tarafı (yalnızca BAKICI):
     GET   /api/caregiver/patients                     -> baktığım hastalar ve izinlerim
 
 Kurallar (Diamond Code, Toplantı 1, karar 5 ve 6):
-- Bakıcı kendi hesabını açar, yönetici onaylar; hasta onu e-posta adresiyle bulur.
-  Davet kodu yoktur. Aramada yalnızca AKTİF ve BAKICI rolündeki hesaplar çıkar.
+- Bakıcı kendi hesabını açar. Hasta onu e-posta adresiyle bulur.
+  Aramada yalnızca AKTİF ve BAKICI rolündeki hesaplar çıkar.
 - 4 izin vardır (ölçüm görme, laboratuvar görme, uyarı alma, ölçüm girme)
   ve hepsi varsayılan olarak KAPALIDIR.
 - Hasta yalnızca KENDİ bakıcı izinlerini yönetir. Doktor atamasına dokunamaz;
@@ -36,7 +36,7 @@ from app.services.audit import log_action
 
 router = APIRouter(tags=["caregivers"])
 
-NOT_FOUND_MSG = "Bu e-posta ile kayıtlı, onaylanmış bir bakıcı hesabı bulunamadı."
+NOT_FOUND_MSG = "Bu e-posta ile kayıtlı, aktif bir bakıcı hesabı bulunamadı."
 
 
 # ----------------------------------------------------------------- şemalar
