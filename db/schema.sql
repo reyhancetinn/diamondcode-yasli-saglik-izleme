@@ -18,7 +18,7 @@ USE diamondcode;
 
 -- Yeniden çalıştırılabilir olması için (geliştirme ortamı) ters sırada düşür:
 SET FOREIGN_KEY_CHECKS = 0;
-DROP TABLE IF EXISTS AuditLogs, Reports, AlertSeen, Alerts, AlertRules, LaboratoryResults,
+DROP TABLE IF EXISTS AuditLogs, Reports, DoctorRequests, AlertSeen, Alerts, AlertRules, LaboratoryResults,
   ECGRecords, HealthReadings, PatientAssignments, Doctors, Patients, Users, Roles;
 SET FOREIGN_KEY_CHECKS = 1;
 
@@ -56,6 +56,7 @@ CREATE TABLE Patients (
   height_cm               DECIMAL(5,1) NOT NULL,   -- BMI türetimi için (FR-21)
   emergency_contact_name  VARCHAR(120) NULL,
   emergency_contact_phone VARCHAR(20)  NULL,
+  follow_up_area          ENUM('DIYABET','HIPERTANSIYON','KALP','GENEL') NULL,  -- Proje 3 (CR-06): doktor listesini daraltır
   kvkk_consent_at         DATETIME NOT NULL,
   ai_external_consent     TINYINT(1) NOT NULL DEFAULT 0,
   created_at              DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -93,6 +94,25 @@ CREATE TABLE PatientAssignments (
   CONSTRAINT fk_pa_granted  FOREIGN KEY (granted_by_user_id) REFERENCES Users(user_id),
   CONSTRAINT uq_pa UNIQUE (patient_id, assignee_user_id, assignment_type, start_date),
   CONSTRAINT chk_pa_dates CHECK (end_date IS NULL OR end_date >= start_date)
+) ENGINE=InnoDB;
+
+-- Proje 3 (CR-05): hasta doktorunu seçer (takip talebi), doktor kabul eder / reddeder.
+-- Kabul edilince PatientAssignments'a ACTIVE doktor ataması yazılır; önceki doktorun
+-- ataması sonlanır (her hastanın tek sorumlu doktoru).
+CREATE TABLE DoctorRequests (
+  request_id        INT AUTO_INCREMENT PRIMARY KEY,
+  patient_id        INT NOT NULL,
+  doctor_user_id    INT NOT NULL,
+  follow_up_area    ENUM('DIYABET','HIPERTANSIYON','KALP','GENEL') NULL,
+  patient_note      VARCHAR(300) NULL,
+  status            ENUM('PENDING','ACCEPTED','REJECTED','CANCELLED') NOT NULL DEFAULT 'PENDING',
+  response_note     VARCHAR(300) NULL,
+  created_at        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  responded_at      DATETIME NULL,
+  CONSTRAINT fk_dr_patient FOREIGN KEY (patient_id)     REFERENCES Patients(patient_id),
+  CONSTRAINT fk_dr_doctor  FOREIGN KEY (doctor_user_id) REFERENCES Users(user_id),
+  INDEX idx_dr_doctor_status (doctor_user_id, status),
+  INDEX idx_dr_patient_status (patient_id, status)
 ) ENGINE=InnoDB;
 
 -- 6) HealthReadings (altı ölçüm türü tek tabloda) --------------------
