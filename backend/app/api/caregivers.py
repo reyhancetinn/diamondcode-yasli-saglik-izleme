@@ -13,7 +13,7 @@ Bakıcı tarafı (yalnızca BAKICI):
 Kurallar (Diamond Code, Toplantı 1, karar 5 ve 6):
 - Bakıcı kendi hesabını açar, yönetici onaylar; hasta onu e-posta adresiyle bulur.
   Davet kodu yoktur. Aramada yalnızca AKTİF ve BAKICI rolündeki hesaplar çıkar.
-- 5 izin vardır (ölçüm görme, EKG görme, laboratuvar görme, uyarı alma, ölçüm girme)
+- 4 izin vardır (ölçüm görme, laboratuvar görme, uyarı alma, ölçüm girme)
   ve hepsi varsayılan olarak KAPALIDIR.
 - Hasta yalnızca KENDİ bakıcı izinlerini yönetir. Doktor atamasına dokunamaz;
   başka hastanın atamasına dokunmak 403'tür ve AuditLogs'a ACCESS_DENIED yazılır.
@@ -26,7 +26,7 @@ from __future__ import annotations
 from datetime import date, datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -47,24 +47,27 @@ class CaregiverFound(BaseModel):
 
 
 class Permissions(BaseModel):
-    """Beş bakıcı izni. Hepsi varsayılan olarak kapalıdır (BR-24)."""
+    """Dört bakıcı izni. Hepsi varsayılan olarak kapalıdır (BR-24)."""
 
     can_view_readings: bool = False
-    can_view_ecg: bool = False
     can_view_labs: bool = False
     can_receive_alerts: bool = False
     can_enter_readings: bool = False
 
 
 class GrantRequest(Permissions):
+    # Kaldırılmış veya tanımsız izinleri sessizce kabul etme.
+    model_config = ConfigDict(extra="forbid")
+
     caregiver_user_id: int
 
 
 class PermissionsPatch(BaseModel):
     """Yalnızca gönderilen izinler değişir; en az biri gönderilmelidir."""
 
+    model_config = ConfigDict(extra="forbid")
+
     can_view_readings: bool | None = None
-    can_view_ecg: bool | None = None
     can_view_labs: bool | None = None
     can_receive_alerts: bool | None = None
     can_enter_readings: bool | None = None
@@ -236,7 +239,7 @@ def grant_caregiver(
         assignment_id = int(same_day["assignment_id"])
         db.execute(
             text(
-                "UPDATE PatientAssignments SET status = 'ACTIVE', end_date = NULL, granted_by_user_id = :g, "
+                "UPDATE PatientAssignments SET status = 'ACTIVE', end_date = NULL, can_view_ecg = 0, granted_by_user_id = :g, "
                 + ", ".join(f"{p} = :{p}" for p in CAREGIVER_PERMISSIONS)
                 + " WHERE assignment_id = :id"
             ),
@@ -282,7 +285,7 @@ def update_caregiver_permissions(
 
     db.execute(
         text(
-            "UPDATE PatientAssignments SET "
+            "UPDATE PatientAssignments SET can_view_ecg = 0, "
             + ", ".join(f"{p} = :{p}" for p in changes)
             + " WHERE assignment_id = :id"
         ),
