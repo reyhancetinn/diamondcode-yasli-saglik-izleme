@@ -92,7 +92,99 @@ function CaregiverCard({
   )
 }
 
+type Invite = CaregiverPermissions & { id: number; expires_at: string }
+type CreatedInvite = Invite & { code: string }
+
+function InviteManager({ refresh }: { refresh: () => void }) {
+  const [permissions, setPermissions] = useState<CaregiverPermissions>(NO_PERMISSIONS)
+  const [pending, setPending] = useState<Invite[] | null>(null)
+  const [created, setCreated] = useState<CreatedInvite | null>(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const reload = useCallback(async () => {
+    setBusy(true)
+    setError('')
+    setCreated(null)
+    try {
+      setPending(await apiGet<Invite[]>('/patients/me/invites'))
+    } catch {
+      setPending(null)
+      setError('Davetler yüklenemedi.')
+    } finally {
+      setBusy(false)
+    }
+  }, [])
+
+  useEffect(() => { void reload() }, [reload])
+
+  async function create() {
+    setBusy(true)
+    setError('')
+    try {
+      const result = await apiPost<CreatedInvite>('/patients/me/invites', permissions)
+      setCreated(result)
+      setPending(list => [{ id: result.id, expires_at: result.expires_at, ...permissions }, ...(list ?? [])])
+      setPermissions(NO_PERMISSIONS)
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Kod oluşturulamadı. Davetleri yenileyin.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function cancel(id: number) {
+    setBusy(true)
+    setError('')
+    try {
+      await apiPost('/patients/me/invites/' + id + '/cancel')
+      setPending(list => list?.filter(invite => invite.id !== id) ?? null)
+      if (created?.id === id) setCreated(null)
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Davet iptal edilemedi. Davetleri yenileyin.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="card" aria-label="Bakıcı davetleri">
+      <h3>Yakınını kodla davet et</h3>
+      <p>6 haneli kod 24 saat geçerlidir ve bir kez kullanılabilir. Yalnızca güvendiğiniz kişiye iletin.</p>
+      <p>Yakınınız bakıcı hesabıyla giriş yapıp panelindeki “Davet kodu gir” bölümünü kullanabilir.</p>
+      {error && <p role="alert" className="alert alert-error">{error}</p>}
+      {pending && !created && (
+        <>
+          <PermissionBoxes value={permissions} onChange={setPermissions} disabled={busy} />
+          <button type="button" className="btn btn-primary" onClick={create} disabled={busy}>Kod oluştur</button>
+        </>
+      )}
+      {created && (
+        <div role="status" className="alert alert-ok">
+          <strong style={{ overflowWrap: 'anywhere', userSelect: 'all' }}>{created.code}</strong>
+          <p>Bu kod yalnızca şimdi gösterilir. Bölümü kapatmadan veya yenilemeden önce kopyalayın.</p>
+          <button className="btn btn-light" type="button" onClick={() => setCreated(null)}>Kodu gizle</button>
+        </div>
+      )}
+      <h3>Bekleyen davetler</h3>
+      {pending?.length === 0 && <p>Bekleyen davetiniz yok.</p>}
+      {pending?.map(invite => (
+        <div className="card" key={invite.id}>
+          <strong>Davet #{invite.id}</strong>
+          <p>Son kullanım · {new Date(invite.expires_at).toLocaleString('tr-TR')}</p>
+          <p>{PERMISSION_ORDER.filter(k => invite[k]).map(k => PERMISSION_LABELS[k]).join(' · ') || 'Tüm izinler kapalı'}</p>
+          <button type="button" className="btn btn-light" disabled={busy} onClick={() => cancel(invite.id)}>Daveti iptal et</button>
+        </div>
+      ))}
+      <button className="btn btn-light" type="button" disabled={busy} onClick={() => { void reload(); refresh() }}>
+        Davetleri ve bakıcıları yenile
+      </button>
+    </section>
+  )
+}
+
 export default function CaregiversPage() {
+  const [inviting, setInviting] = useState(false)
   const [items, setItems] = useState<CaregiverAssignment[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -190,6 +282,11 @@ export default function CaregiversPage() {
 
       {notice && <p className="alert alert-ok" role="status">{notice}</p>}
       {error && <p className="alert alert-error" role="alert">{error}</p>}
+
+      <button className="btn btn-primary" type="button" aria-expanded={inviting} onClick={() => setInviting(!inviting)}>
+        {inviting ? 'Davet bölümünü kapat' : 'Davet kodu oluştur veya yönet'}
+      </button>
+      {inviting && <InviteManager refresh={load} />}
 
       <h2>Yeni bakıcı ekle</h2>
       <form className="search-form" onSubmit={search}>
