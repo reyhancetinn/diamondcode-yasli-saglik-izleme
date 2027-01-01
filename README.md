@@ -84,8 +84,10 @@ Tümünün şifresi: **Demo1234!Demo** _(seed'deki hash bu şifre için üretilm
 
 ## Veritabanı yapısı
 
-`db/schema.sql` — 12 tablo (MySQL 8, InnoDB, utf8mb4):
-`Roles · Users · Patients · Doctors · PatientAssignments · HealthReadings · ECGRecords · LaboratoryResults · AlertRules · Alerts · Reports · AuditLogs`
+`db/schema.sql` — SRS'teki 12 tablo + Proje 3'te eklenen `AlertSeen` (MySQL 8, InnoDB, utf8mb4):
+`Roles · Users · Patients · Doctors · PatientAssignments · HealthReadings · ECGRecords · LaboratoryResults · AlertRules · Alerts · AlertSeen · Reports · AuditLogs`
+
+- Var olan bir veritabanını güncellemek için `db/migrations/` altındaki dosyaları sırayla çalıştırın (ör. `mysql -u root -p diamondcode < db/migrations/001_uyari_akisi.sql`). Sıfırdan kurulumda gerekmez.
 
 - Zamanlar **UTC** saklanır, kullanıcıya Europe/Istanbul gösterilir.
 - `condition_params` ve `evidence_reading_ids` **JSON** alanlardır.
