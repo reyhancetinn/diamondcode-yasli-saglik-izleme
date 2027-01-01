@@ -77,7 +77,8 @@ def test_alert_counts(client, db, doctor):
     p = data["patients"][0]
     assert p["open_alerts"] == base["open_alerts"] + 3
     assert p["urgent_alerts"] == base["urgent_alerts"] + 1
-    assert p["awaiting_review"] == base["awaiting_review"] + 1
+    # Proje 3: ele alınmayı bekleyen = NOTIFIED + ACKNOWLEDGED (hasta "Gördüm" dese de doktoru bekler)
+    assert p["awaiting_review"] == base["awaiting_review"] + 2
     assert data["totals"]["open_alerts"] == p["open_alerts"]
     assert data["totals"]["under_review"] >= 1
 
