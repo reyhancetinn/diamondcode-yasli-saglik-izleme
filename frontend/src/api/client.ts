@@ -356,6 +356,13 @@ export type AlertDetail = AlertItem & {
   seen_by: AlertSeenBy[]
   /** Doktor henüz ele almadı */
   waiting_doctor: boolean
+  /** "Kendimi kötü hissediyorum" bildirildiyse en son zamanı */
+  unwell_reported_at: string | null
+  /** Aranacak numaralar: yakın ve doktor hastanın telefonunu, hasta ve yakın acil durum kişisini görür */
+  patient_phone: string | null
+  emergency_contact_name: string | null
+  emergency_contact_phone: string | null
+  can_report_unwell: boolean
   can_acknowledge: boolean
   can_take: boolean
   can_review: boolean

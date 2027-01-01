@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   ALERTS_CHANGED_EVENT,
   ApiError,
@@ -13,10 +13,12 @@ import { READING_LABELS } from '../api/readingTypes'
 import { useAuth } from '../auth/AuthContext'
 
 // Uyarı Merkezi (FR-31–FR-34; Proje 3: B3, D3, D5). Aynı ekranı üç rol kullanır:
-//  - Hasta ve uyarı izni olan yakın: uyarıyı görür, "Gördüm" der. "Gördüm" kişiye göre
-//    kaydedilir; uyarı doktor için "işlem bekliyor" olarak kalır.
+//  - Hasta ve uyarı izni olan yakın: "Gördüm" düğmesi yok (hoca geri bildirimi: kötü durumdaki
+//    hastanın işi düğmeye basmak değil). Ekranda açılan uyarı otomatik "görüldü" kaydedilir.
+//    Önem derecesine göre işe yarar adımlar gösterilir: 112'yi ara, yakınını / hastayı ara,
+//    tekrar ölç, "Kendimi kötü hissediyorum" (uyarı ACİL olur, doktorda en üste çıkar).
 //  - Atanmış doktor: tek akış "Ele al" -> aksiyon seç + not -> "Kapat".
-// Hangi butonun görüneceğine backend karar verir (can_acknowledge / can_take / can_resolve);
+// Hangi butonun görüneceğine backend karar verir (can_report_unwell / can_take / can_resolve);
 // aşama atlama ve yetki kontrolleri de backend'de yapılır.
 // Liste 30 saniyede bir kendini yeniler (sekme arka plandayken yenilemez).
 
@@ -69,6 +71,21 @@ export default function AlertsPage() {
     }
   }, [load])
 
+  // Ekranda açılan uyarılar "görüldü" olarak kaydedilir (hasta ve yakın; düğme yok).
+  useEffect(() => {
+    if (!alerts || isDoctor || tab === 'closed') return
+    const ids = alerts.filter((a) => !a.seen_by_me && a.status !== 'RESOLVED').map((a) => a.alert_id)
+    if (ids.length === 0) return
+    apiPost<{ recorded: number }>('/alerts/seen', { alert_ids: ids })
+      .then(() => {
+        setAlerts((list) => (list ?? []).map((a) => (ids.includes(a.alert_id) ? { ...a, seen_by_me: true } : a)))
+        window.dispatchEvent(new Event(ALERTS_CHANGED_EVENT))
+      })
+      .catch(() => {
+        /* kaydedilemezse bir sonraki yenilemede tekrar denenir */
+      })
+  }, [alerts, isDoctor, tab])
+
   const shown = useMemo(() => {
     if (!alerts) return []
     if (tab === 'action') return alerts.filter((a) => a.can_take || a.can_resolve)
@@ -77,7 +94,7 @@ export default function AlertsPage() {
 
   const patientName = patientFilter ? alerts?.find((a) => a.patient_id === patientFilter)?.patient_name : null
 
-  async function act(alert: AlertDetail, path: 'acknowledge' | 'take' | 'resolve', body?: unknown) {
+  async function act(alert: AlertDetail, path: 'unwell' | 'take' | 'resolve', body?: unknown) {
     setBusyId(alert.alert_id)
     setError(null)
     setNotice(null)
@@ -90,8 +107,8 @@ export default function AlertsPage() {
           .filter((a) => tab === 'closed' || a.status !== 'RESOLVED'),
       )
       setNotice(
-        path === 'acknowledge'
-          ? 'Gördüğünüz kaydedildi. Uyarı doktorunuzun listesinde kalmaya devam ediyor.'
+        path === 'unwell'
+          ? 'Doktorunuza acil olarak iletildi. Kendinizi çok kötü hissediyorsanız beklemeyin, 112’yi arayın.'
           : path === 'take'
             ? 'Uyarıyı ele aldınız. Yaptığınız işlemi seçip kapatabilirsiniz.'
             : 'Uyarı kapatıldı.',
@@ -138,7 +155,7 @@ export default function AlertsPage() {
       <p className="muted">
         {isDoctor
           ? 'Atandığınız hastaların uyarıları. “Ele al”a basın, ne yaptığınızı seçip kısa bir notla kapatın.'
-          : 'Ölçümlere göre oluşan uyarılar. Okuduğunuzda “Gördüm” deyin; uyarı doktorunuza da iletilmiştir.'}
+          : 'Ölçümlere göre oluşan uyarılar. Her uyarı doktorunuza da iletilir.'}
       </p>
       {patientFilter && (
         <p className="hint">
@@ -197,7 +214,12 @@ export default function AlertsPage() {
                 {isDoctor && a.rule_name && <> · Kural: {a.rule_name}</>}
               </p>
 
-              {a.seen_by_me && <p className="hint seen-me">✓ Gördüğünüz kaydedildi</p>}
+              {a.unwell_reported_at && (
+                <p className="unwell-flag" role="status">
+                  ⚠ {user?.role === 'HASTA' ? 'Kendinizi kötü hissettiğinizi bildirdiniz' : 'Hasta kendini kötü hissettiğini bildirdi'} ·{' '}
+                  {formatTime(a.unwell_reported_at)}
+                </p>
+              )}
               {others.length > 0 && (
                 <ul className="seen-list" aria-label="Görenler">
                   {others.map((s) => (
@@ -221,11 +243,15 @@ export default function AlertsPage() {
               {!a.resolution_action && a.review_note && <p className="review-note">Doktor notu: {a.review_note}</p>}
 
               <div className="card-actions">
-                {a.can_acknowledge && (
-                  <button type="button" className="btn btn-primary btn-big" disabled={busyId === a.alert_id}
-                    onClick={() => act(a, 'acknowledge')}>
-                    Gördüm
+                {!isDoctor && a.status !== 'RESOLVED' && <PatientSteps alert={a} isPatient={user?.role === 'HASTA'} />}
+                {a.can_report_unwell && !a.unwell_reported_at && (
+                  <button type="button" className="btn btn-light btn-big btn-unwell" disabled={busyId === a.alert_id}
+                    onClick={() => act(a, 'unwell')}>
+                    {user?.role === 'HASTA' ? 'Kendimi kötü hissediyorum' : 'Hasta kendini kötü hissediyor'}
                   </button>
+                )}
+                {isDoctor && a.status !== 'RESOLVED' && a.patient_phone && (
+                  <a className="btn btn-light" href={`tel:${a.patient_phone}`}>Hastayı ara</a>
                 )}
                 {a.can_take && (
                   <button type="button" className="btn btn-primary btn-big" disabled={busyId === a.alert_id}
@@ -269,5 +295,36 @@ export default function AlertsPage() {
         })}
       </ul>
     </section>
+  )
+}
+
+// Hasta ve yakın için önem derecesine göre işe yarar adımlar (Proje 3).
+// Telefonda "ara" bağlantıları doğrudan arama başlatır.
+function PatientSteps({ alert, isPatient }: { alert: AlertDetail; isPatient: boolean }) {
+  const urgent = alert.severity === 'URGENT' || alert.unwell_reported_at !== null
+  const remeasure = `/olcumler?hasta=${alert.patient_id}`
+  return (
+    <>
+      {urgent && (
+        <a className="btn btn-call112 btn-big" href="tel:112">
+          112&apos;yi ara
+        </a>
+      )}
+      {isPatient && urgent && alert.emergency_contact_phone && (
+        <a className="btn btn-primary btn-big" href={`tel:${alert.emergency_contact_phone}`}>
+          {alert.emergency_contact_name ? `Ara: ${alert.emergency_contact_name}` : 'Yakınımı ara'}
+        </a>
+      )}
+      {!isPatient && alert.patient_phone && (
+        <a className="btn btn-primary btn-big" href={`tel:${alert.patient_phone}`}>
+          Hastayı ara
+        </a>
+      )}
+      {!urgent && (
+        <Link className="btn btn-primary btn-big" to={remeasure}>
+          {isPatient ? 'Tekrar ölç' : 'Tekrar ölçüm gir'}
+        </Link>
+      )}
+    </>
   )
 }

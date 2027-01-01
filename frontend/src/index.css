@@ -342,3 +342,7 @@ form.form-card .radio-group > label:not(.radio):not(.checkbox) { flex: 1 1 10rem
 .action-choices label:has(input:checked) { border-color: #0b3d5c; background: #e0ecff; }
 .action-choices input { width: 1.2rem; height: 1.2rem; }
 .refresh-note { font-size: 0.8rem; color: #555; margin-left: auto; align-self: center; }
+.btn-unwell { border-color: #8a1c14; color: #8a1c14; }
+.unwell-flag { background: #fde2e1; color: #8a1c14; font-weight: 700; border-radius: 6px; padding: 0.3rem 0.6rem; display: inline-block; }
+.btn-call112 { background: #c0392b; color: #fff; border-color: #c0392b; }
+.btn-call112:hover { background: #a93226; }
