@@ -121,6 +121,10 @@ Yönerge Bölüm 5 ("Test, Hata Takibi ve Müşteri Kabulü") ve rapor bölüm 8
 | TC-105 | Hasta veya yakının ekranında kural adı ve aranacak numaralar | Teknik kural adı ("TEST - ...") yalnızca doktora gösterilir; yakın ve doktor hastanın telefonunu, hasta ve yakın acil durum kişisini görür | ✅ 🔒 | BR-26 | `test_alerts.py::test_rule_name_shown_only_to_doctor`, `test_phone_numbers_by_role` | Proje 3 (H11) | Başarılı |
 | TC-106 | Menü rozeti: hasta için görmediği, doktor için ele alınmayı bekleyen uyarı sayısı | Hastanın "Gördüm"ü doktorun sayısını azaltmaz; doktor kapatınca sayı düşer; yönetici 403 alır | ✅ 🔒 | FR-33, BR-27 | `test_alerts.py::test_summary_for_patient_counts_unseen`, `test_summary_for_doctor_counts_waiting`, `test_summary_for_unassigned_doctor_is_empty`, `test_admin_cannot_see_alerts` | Proje 3 (D5) | Başarılı |
 | TC-107 | Doktor panelindeki hasta kartından "Uyarılar" | Uyarı Merkezi yalnızca o hastanın uyarılarıyla açılır; liste 30 saniyede bir kendini yeniler | ✅ | FR-41 | `test_alerts.py::test_list_filters_by_patient` + tarayıcıda elle deneme | Proje 3 (D1, D5) | Başarılı |
+| TC-168 | Doktor panelinde hasta kartı | Tek "son ölçüm" yerine ölçülen her türün son değeri görünür (şeker, tansiyon, nabız…); o türde açık uyarı varsa değer kırmızı ve "!" ile işaretlidir; iptal edilmiş ölçüm gösterilmez | ✅ | FR-41, FR-42 | `test_doctor_dashboard.py::test_card_shows_last_value_of_each_type`, `test_last_reading_ignores_voided` | Proje 3 (D2) | Başarılı |
+| TC-169 | Doktor panelinde "Yorum bekleyen tahliller" | Doktor yorumu yazılmamış tahliller sayılır ve listelenir; referans dışı olan kırmızı işaretlidir; yorum yazılmış tahlil sayılmaz; atanmamış doktor başka hastanın tahlilini görmez | ✅ 🔒 | FR-24, FR-41 | `test_doctor_dashboard.py::test_labs_awaiting_comment`, `test_unassigned_doctor_sees_no_pending_labs` | Proje 3 (D6) | Başarılı |
+| TC-170 | Doktor hasta kartından "Hasta dosyası"nı açar | Tek sayfada Özet · Ölçümler · Tahliller · Uyarılar · Bu hastanın sınırları sekmeleri; özette son değerler, açık uyarılar, "kendimi kötü hissediyorum" bildirimi, acil durum kişisi, yakınlar ve yetkileri, son tahliller; açılış denetim kaydına yazılır | ✅ | FR-41, FR-42 | `test_doctor_dashboard.py::test_patient_file_summary`, `test_patient_file_shows_unwell_report` + tarayıcıda elle deneme | Proje 3 (D1) | Başarılı |
+| TC-171 | Atanmamış doktor, hasta, yakın veya yönetici hasta dosyasını açmaya çalışır | 403; atanmamış doktorun denemesi ACCESS_DENIED olarak kaydedilir; olmayan hasta numarası da 403 döner (hastanın var olup olmadığı sızmaz) | 🔒 ❌ | BR-27, NFR-03 | `test_doctor_dashboard.py::test_patient_file_only_for_doctor`, `test_patient_file_denied_for_unassigned_doctor` | Proje 3 (D1) | Başarılı |
 
 > **Kural motoru kod kapsamı (NFR-28):** `app/services/rule_engine.py` için %98 (hedef ≥ %80).
 
@@ -160,7 +164,7 @@ Sayfalarda JavaScript hatası görülmedi. Backend testleri: **310/310** geçti;
 ## Yeni test eklerken
 
 1. Kendi modülünün testini `backend/tests/test_<modül>.py` dosyasına yaz.
-2. Bu tabloya **sıradaki boş koddan** (TC-24, TC-25 …) satır ekle. Her satırda SRS gereksinimi, test fonksiyonunun adı ve issue/PR numarası olsun.
+2. Bu tabloya **sıradaki boş koddan** (TC-24, TC-25 …) satır ekle. Proje 3 TC aralıkları: Reyhan TC-108–127, Zehra TC-128–147, Nisa TC-148–167, Elif TC-168 ve sonrası. Her satırda SRS gereksinimi, test fonksiyonunun adı ve issue/PR numarası olsun.
 3. Her uç nokta için en az bir 🔒 yetkisiz rol ve bir ⚠️ geçersiz veri senaryosu olmalı.
 4. PR açıklamasının "Nasıl test edildi?" kısmına TC kodlarını yaz.
 5. Test sırasında bir hata bulursan GitHub'da **hata** şablonuyla issue aç; düzeltince buradaki hata tablosuna ekle ve tekrar test ettiğin testi yaz.
