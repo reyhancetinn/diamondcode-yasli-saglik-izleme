@@ -115,6 +115,9 @@ Yönerge Bölüm 5 ("Test, Hata Takibi ve Müşteri Kabulü") ve rapor bölüm 8
 | TC-99 | Yönetici uyarı kuralını devre dışı bırakır | Yönetici kuralları görür ve devre dışı bırakır; kural oluşturamaz, onaylayamaz, aktifleştiremez, sürüm açamaz (403) | ✅ 🔒 | FR-27, BR-26 | `test_srs_uyum.py::test_admin_can_list_and_retire_rules_but_not_manage`, `test_rules.py::test_only_doctor_can_change_rule_status` + tarayıcı | SRS uyum PR | Başarılı |
 | TC-100 | 10.000 ölçümlü hastada panel/geçmiş, ölçüm kaydı, ölçüm→uyarı süresi ve 100 eş zamanlı kullanıcı | p95 ≤ 3 sn, ≤ 2 sn, ≤ 5 sn; 100 kullanıcıda ortalama ≤ 2 sn | ✅ | NFR-12–NFR-15 | `tools/yuk-testi/loadtest.py` (ayrıntı: `docs/performans-testi.md`) | SRS uyum PR | Başarılı |
 | TC-101 | Kayıt ekranında "Aydınlatma metninin tamamını oku" | KVKK aydınlatma metninin tamamı pencerede açılır (veri sorumlusu, işlenen veriler, amaçlar, hukuki sebep, paylaşım, saklama, KVKK m.11 hakları, açık rıza); "Okudum, onaylıyorum" onay kutusunu işaretler; metin giriş yapmadan da /kvkk-aydinlatma-metni adresinde okunur | ✅ | FR-01, NFR-05 | Tarayıcıda elle deneme (masaüstü ve telefon görünümü) | SRS uyum PR | Başarılı |
+| TC-148 | İkinci karttan ölçüm gir | Listeleme ve kayıt istekleri yalnızca seçilen hastaya gider | ✅ | FR-13, FR-42 | `test_reading_link` | B1 | Başarılı |
+| TC-149 | İkinci karttan laboratuvarı aç | Yalnızca seçilen hastanın sonuçları istenir | ✅ | FR-38, FR-42 | `test_lab_link` | B1 | Başarılı |
+| TC-150 | Erişimi kaldırılmış, boş, bozuk veya yinelenen hasta parametresiyle iki ekranı aç | Form açılmaz, başka hasta verisi istenmez. Parametresiz giriş çalışır | ⚠️ | FR-42 | `test_invalid_link` | B1 | Başarılı |
 
 > **Kural motoru kod kapsamı (NFR-28):** `app/services/rule_engine.py` için %98 (hedef ≥ %80).
 
