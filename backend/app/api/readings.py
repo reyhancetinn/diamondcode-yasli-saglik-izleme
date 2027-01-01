@@ -55,6 +55,16 @@ READING_SPEC: dict[str, dict] = {
     "WEIGHT":      {"units": {"kg"},              "store_unit": "kg",    "lo": 2,   "hi": 400, "needs_bp": False},
 }
 READING_TYPES = tuple(READING_SPEC.keys())
+# Hata mesajlarında kullanıcıya gösterilen Türkçe adlar (Proje 3: ekranda İngilizce kod görünmez).
+READING_LABEL = {
+    "GLUCOSE": "Kan şekeri", "BP": "Büyük tansiyon", "HEART_RATE": "Nabız",
+    "SPO2": "Oksijen (SpO₂)", "TEMPERATURE": "Vücut ısısı", "WEIGHT": "Kilo",
+}
+
+
+def _num(d: Decimal) -> str:
+    """55.00 -> "55", 36.50 -> "36,5" (Türkçe ondalık virgül)."""
+    return format(d.normalize(), "f").replace(".", ",")
 
 
 # ----------------------------------------------------------------- şemalar
@@ -144,7 +154,7 @@ def _normalize(body: ReadingCreate) -> tuple[Decimal, Decimal | None, str]:
     if spec is None:
         raise _invalid(f"Geçersiz ölçüm türü. Beklenen: {', '.join(READING_TYPES)}.")
     if body.unit not in spec["units"]:
-        raise _invalid(f"{rtype} için geçersiz birim '{body.unit}'. Beklenen: {', '.join(sorted(spec['units']))}.")
+        raise _invalid(f"{READING_LABEL[rtype]} için geçersiz birim '{body.unit}'. Beklenen: {', '.join(sorted(spec['units']))}.")
 
     primary = Decimal(str(body.value_primary))
     # Kan şekeri mmol/L -> mg/dL (FR-16)
@@ -153,7 +163,7 @@ def _normalize(body: ReadingCreate) -> tuple[Decimal, Decimal | None, str]:
 
     lo, hi = spec["lo"], spec["hi"]
     if not (Decimal(lo) <= primary <= Decimal(hi)):
-        raise _invalid(f"{rtype} değeri {spec['store_unit']} biriminde {lo}–{hi} aralığında olmalı (girilen: {primary}).")
+        raise _invalid(f"{READING_LABEL[rtype]} {lo}–{hi} {spec['store_unit']} arasında olmalı (girilen: {_num(primary)}).")
 
     secondary: Decimal | None = None
     if spec["needs_bp"]:
@@ -161,11 +171,11 @@ def _normalize(body: ReadingCreate) -> tuple[Decimal, Decimal | None, str]:
             raise _invalid("Tansiyon için küçük tansiyon (diyastolik) değeri zorunludur.")
         secondary = Decimal(str(body.value_secondary))
         if not (Decimal(spec["dia_lo"]) <= secondary <= Decimal(spec["dia_hi"])):
-            raise _invalid(f"Diyastolik değer {spec['dia_lo']}–{spec['dia_hi']} aralığında olmalı (girilen: {secondary}).")
+            raise _invalid(f"Küçük tansiyon {spec['dia_lo']}–{spec['dia_hi']} mmHg arasında olmalı (girilen: {_num(secondary)}).")
         if primary <= secondary:
             raise _invalid("Büyük tansiyon (sistolik), küçük tansiyondan (diyastolik) büyük olmalıdır.")
     elif body.value_secondary is not None:
-        raise _invalid(f"{rtype} için ikincil değer girilemez (yalnızca tansiyonda kullanılır).")
+        raise _invalid(f"{READING_LABEL[rtype]} için ikinci değer girilemez (yalnızca tansiyonda kullanılır).")
 
     return primary, secondary, spec["store_unit"]
 

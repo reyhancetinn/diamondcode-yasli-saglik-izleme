@@ -1,0 +1,12 @@
+/* ---------------- Proje 3 · İ-5 hızlı ölçüm girişi ---------------- */
+.quick-entry { margin: 0 0 1.5rem; border-color: #0b3d5c; }
+.quick-entry h2 { margin: 0 0 0.25rem; }
+.quick-entry label { display: block; font-weight: 600; margin-top: 0.75rem; }
+.quick-entry input { font-size: 1.35rem; font-weight: 400; width: 100%; max-width: 20rem; }
+.qe-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: 0 1rem; }
+.qe-tags { border: 0; padding: 0; margin: 0.75rem 0 0; display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.qe-tags legend { font-weight: 600; margin-bottom: 0.4rem; padding: 0; }
+.qe-tags .btn { margin-top: 0; min-height: 48px; }
+.qe-result p { margin: 0.25rem 0; }
+.qe-big { font-size: 1.25rem; }
+.qe-alerts { margin: 0.5rem 0; padding-left: 1.25rem; font-weight: 500; }
