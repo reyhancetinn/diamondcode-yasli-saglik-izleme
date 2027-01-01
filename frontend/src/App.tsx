@@ -14,6 +14,7 @@ import HomePage from './pages/HomePage'
 import KvkkPage from './pages/KvkkPage'
 import LabsPage from './pages/LabsPage'
 import LoginPage from './pages/LoginPage'
+import MyDoctorPage from './pages/MyDoctorPage'
 import PatientFilePage from './pages/PatientFilePage'
 import ProfilePage from './pages/ProfilePage'
 import ReadingsPage from './pages/ReadingsPage'
@@ -43,6 +44,7 @@ function TopBar() {
               </Link>
             )}
             {(user.role === 'DOKTOR' || user.role === 'YONETICI') && <Link to="/kurallar">Kurallar</Link>}
+            {user.role === 'HASTA' && <Link to="/doktorum">Doktorum</Link>}
             {user.role === 'HASTA' && <Link to="/bakicilarim">Bakıcılarım</Link>}
             {user.role === 'YONETICI' && <Link to="/yonetici/onay-bekleyenler">Onay bekleyenler</Link>}
             {user.role === 'YONETICI' && <Link to="/yonetici/doktor-atamalari">Doktor atamaları</Link>}
@@ -139,6 +141,14 @@ export default function App() {
               element={
                 <ProtectedRoute roles={['HASTA']}>
                   <CaregiversPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/doktorum"
+              element={
+                <ProtectedRoute roles={['HASTA']}>
+                  <MyDoctorPage />
                 </ProtectedRoute>
               }
             />

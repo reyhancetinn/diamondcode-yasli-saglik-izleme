@@ -480,3 +480,46 @@ export type PatientFileData = {
     can_enter_readings: boolean
   }[]
 }
+
+// ---------------------------------------------------------------- doktor seçimi (Proje 3: CR-05, CR-06)
+export type FollowUpArea = 'DIYABET' | 'HIPERTANSIYON' | 'KALP' | 'GENEL'
+export type DoctorRequestStatus = 'PENDING' | 'ACCEPTED' | 'REJECTED' | 'CANCELLED'
+
+export type DoctorRequest = {
+  request_id: number
+  patient_id: number
+  patient_name: string
+  patient_age: number
+  doctor_user_id: number
+  doctor_name: string
+  specialty: string | null
+  follow_up_area: FollowUpArea | null
+  follow_up_area_label: string | null
+  patient_note: string | null
+  status: DoctorRequestStatus
+  response_note: string | null
+  created_at: string
+  responded_at: string | null
+}
+
+export type DoctorChooseOptions = {
+  follow_up_area: FollowUpArea | null
+  areas: { code: FollowUpArea; label: string; specialties: string[] }[]
+  current_doctor: {
+    doctor_user_id: number
+    full_name: string
+    specialty: string | null
+    institution: string | null
+    phone: string | null
+    since: string
+  } | null
+  pending_request: DoctorRequest | null
+  last_answer: DoctorRequest | null
+  doctors: {
+    doctor_user_id: number
+    full_name: string
+    specialty: string
+    institution: string | null
+    matches_area: boolean
+  }[]
+}
