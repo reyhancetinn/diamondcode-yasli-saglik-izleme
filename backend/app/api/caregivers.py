@@ -13,7 +13,7 @@ Bakıcı tarafı (yalnızca BAKICI):
 Kurallar (Diamond Code, Toplantı 1, karar 5 ve 6):
 - Bakıcı kendi hesabını açar, yönetici onaylar; hasta onu e-posta adresiyle bulur.
   Davet kodu yoktur. Aramada yalnızca AKTİF ve BAKICI rolündeki hesaplar çıkar.
-- 5 izin vardır (ölçüm görme, EKG görme, laboratuvar görme, uyarı alma, ölçüm girme)
+- 4 izin vardır (ölçüm görme, laboratuvar görme, uyarı alma, ölçüm girme)
   ve hepsi varsayılan olarak KAPALIDIR.
 - Hasta yalnızca KENDİ bakıcı izinlerini yönetir. Doktor atamasına dokunamaz;
   başka hastanın atamasına dokunmak 403'tür ve AuditLogs'a ACCESS_DENIED yazılır.
@@ -26,7 +26,7 @@ from __future__ import annotations
 from datetime import date, datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -47,24 +47,27 @@ class CaregiverFound(BaseModel):
 
 
 class Permissions(BaseModel):
-    """Beş bakıcı izni. Hepsi varsayılan olarak kapalıdır (BR-24)."""
+    """Dört bakıcı izni. Hepsi varsayılan olarak kapalıdır (BR-24)."""
 
     can_view_readings: bool = False
-    can_view_ecg: bool = False
     can_view_labs: bool = False
     can_receive_alerts: bool = False
     can_enter_readings: bool = False
 
 
 class GrantRequest(Permissions):
+    # Kaldırılmış veya tanımsız izinleri sessizce kabul etme.
+    model_config = ConfigDict(extra="forbid")
+
     caregiver_user_id: int
 
 
 class PermissionsPatch(BaseModel):
     """Yalnızca gönderilen izinler değişir; en az biri gönderilmelidir."""
 
+    model_config = ConfigDict(extra="forbid")
+
     can_view_readings: bool | None = None
-    can_view_ecg: bool | None = None
     can_view_labs: bool | None = None
     can_receive_alerts: bool | None = None
     can_enter_readings: bool | None = None
@@ -236,7 +239,7 @@ def grant_caregiver(
         assignment_id = int(same_day["assignment_id"])
         db.execute(
             text(
-                "UPDATE PatientAssignments SET status = 'ACTIVE', end_date = NULL, granted_by_user_id = :g, "
+                "UPDATE PatientAssignments SET status = 'ACTIVE', end_date = NULL, can_view_ecg = 0, granted_by_user_id = :g, "
                 + ", ".join(f"{p} = :{p}" for p in CAREGIVER_PERMISSIONS)
                 + " WHERE assignment_id = :id"
             ),
@@ -282,7 +285,7 @@ def update_caregiver_permissions(
 
     db.execute(
         text(
-            "UPDATE PatientAssignments SET "
+            "UPDATE PatientAssignments SET can_view_ecg = 0, "
             + ", ".join(f"{p} = :{p}" for p in changes)
             + " WHERE assignment_id = :id"
         ),
@@ -323,26 +326,75 @@ def revoke_caregiver(
     db.commit()
     return _load_assignment(db, assignment_id)
 
-
 # ----------------------------------------------------------------- bakıcı uç noktası
-@router.get("/caregiver/patients", response_model=list[CaregiverPatient])
+class PanelDoctor(BaseModel):
+    name: str
+    specialty: str | None
+
+
+class PanelSummary(BaseModel):
+    open_count: int
+    urgent_count: int
+    doctors: list[PanelDoctor]
+    patient_phone: str | None
+
+
+class PanelPatient(CaregiverPatient):
+    summary: PanelSummary | None = None
+
+
+@router.get("/caregiver/patients", response_model=list[PanelPatient], response_model_exclude_none=True)
 def list_caregiver_patients(
+    panel: bool = False,
     user: CurrentUser = Depends(require_role(Role.BAKICI)),
     db: Session = Depends(get_db),
 ):
-    """Bakıcının baktığı (ACTIVE) hastalar ve her biri için sahip olduğu izinler."""
+    """Varsayılan liste değişmez. Panel özeti yalnızca uyarı izni verilen kartlara eklenir."""
     rows = db.execute(
         text(
             f"""
             SELECT pa.assignment_id, pa.patient_id, hu.full_name AS patient_name, pa.start_date,
-                   {", ".join("pa." + p for p in CAREGIVER_PERMISSIONS)}
+                   {", ".join("pa." + p for p in CAREGIVER_PERMISSIONS)},
+                   CASE WHEN :panel AND pa.can_receive_alerts THEN
+                       (SELECT COUNT(*) FROM Alerts a
+                        WHERE a.patient_id = pa.patient_id AND a.status <> 'RESOLVED')
+                   END AS open_count,
+                   CASE WHEN :panel AND pa.can_receive_alerts THEN
+                       (SELECT COUNT(*) FROM Alerts a
+                        WHERE a.patient_id = pa.patient_id AND a.status <> 'RESOLVED'
+                          AND a.severity = 'URGENT')
+                   END AS urgent_count,
+                   CASE WHEN :panel AND pa.can_receive_alerts THEN hu.phone END AS patient_phone,
+                   du.full_name AS doctor_name, d.specialty
             FROM PatientAssignments pa
             JOIN Patients p ON p.patient_id = pa.patient_id
             JOIN Users hu ON hu.user_id = p.user_id
+            LEFT JOIN PatientAssignments da ON :panel AND pa.can_receive_alerts
+                AND da.patient_id = pa.patient_id AND da.assignment_type = 'DOCTOR'
+                AND da.status = 'ACTIVE'
+            LEFT JOIN Users du ON du.user_id = da.assignee_user_id AND du.is_active = 1
+                AND du.role_id = (SELECT role_id FROM Roles WHERE role_name = 'DOKTOR')
+            LEFT JOIN Doctors d ON d.user_id = du.user_id
             WHERE pa.assignee_user_id = :uid AND pa.assignment_type = 'CAREGIVER' AND pa.status = 'ACTIVE'
-            ORDER BY hu.full_name, pa.assignment_id
+            ORDER BY hu.full_name, pa.assignment_id, da.start_date DESC, da.assignment_id DESC
             """
         ),
-        {"uid": user.user_id},
+        {"uid": user.user_id, "panel": panel},
     ).mappings().all()
-    return [CaregiverPatient(**r) for r in rows]
+
+    # Eski kayıtlarda birden çok aktif doktor olabilir. Hasta kartını çoğaltma.
+    cards: dict[int, PanelPatient] = {}
+    for row in rows:
+        key = row["assignment_id"]
+        if key not in cards:
+            card = PanelPatient(**row)
+            if panel and card.can_receive_alerts:
+                card.summary = PanelSummary(
+                    open_count=row["open_count"], urgent_count=row["urgent_count"], doctors=[],
+                    patient_phone=row["patient_phone"] if row["open_count"] else None,
+                )
+            cards[key] = card
+        summary = cards[key].summary
+        if summary is not None and row["doctor_name"]:
+            summary.doctors.append(PanelDoctor(name=row["doctor_name"], specialty=row["specialty"]))
+    return list(cards.values())

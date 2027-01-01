@@ -229,7 +229,6 @@ export type RegisterResponse = {
 // ---------------------------------------------------------------- bakıcı izinleri (E1–E3)
 export type CaregiverPermissionKey =
   | 'can_view_readings'
-  | 'can_view_ecg'
   | 'can_view_labs'
   | 'can_receive_alerts'
   | 'can_enter_readings'

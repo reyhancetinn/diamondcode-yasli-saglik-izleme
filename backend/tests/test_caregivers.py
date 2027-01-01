@@ -3,7 +3,7 @@
 Seed durumu:
 - patient 1 = hasta@demo.local (user 3)
 - bakici    = user 4; assignment 2 ile ACTIVE: ölçüm görme, uyarı alma, ölçüm girme AÇIK;
-              EKG ve laboratuvar KAPALI
+              laboratuvar KAPALI, EKG izni API dışında
 - doktor    = user 2 (assignment 1, DOCTOR) ; doktor2 = user 5 (atanmamış)
 - patient 2 = user 6 (seed'de pasif); testlerde etkinleştirilir (işlem sonunda geri alınır)
 """
@@ -21,7 +21,7 @@ YONETICI = SEED_USERS["yonetici"]
 SEED_CAREGIVER_ASSIGNMENT = 2
 SEED_DOCTOR_ASSIGNMENT = 1
 
-PERMS = ["can_view_readings", "can_view_ecg", "can_view_labs", "can_receive_alerts", "can_enter_readings"]
+PERMS = ["can_view_readings", "can_view_labs", "can_receive_alerts", "can_enter_readings"]
 
 
 # ------------------------------------------------------------------ yardımcılar
@@ -112,7 +112,7 @@ def test_patient_lists_own_caregivers(client, auth_header):
     seed = rows[0]
     assert seed["caregiver_email"] == "bakici@demo.local" and seed["status"] == "ACTIVE"
     assert seed["can_view_readings"] and seed["can_receive_alerts"] and seed["can_enter_readings"]
-    assert not seed["can_view_ecg"] and not seed["can_view_labs"]
+    assert "can_view_ecg" not in seed and not seed["can_view_labs"]
 
 
 def test_second_patient_does_not_see_other_patients_caregivers(client, db):
@@ -143,11 +143,11 @@ def test_grant_defaults_all_permissions_off(client, db, auth_header):
 
 def test_grant_with_selected_permissions(client, db, auth_header):
     cid = _new_caregiver(db)
-    r = _grant(client, auth_header(HASTA), cid, can_view_labs=True, can_view_ecg=True)
+    r = _grant(client, auth_header(HASTA), cid, can_view_labs=True, can_enter_readings=True)
     assert r.status_code == 201
     body = r.json()
-    assert body["can_view_labs"] and body["can_view_ecg"]
-    assert not body["can_view_readings"] and not body["can_receive_alerts"] and not body["can_enter_readings"]
+    assert body["can_view_labs"] and body["can_enter_readings"]
+    assert not body["can_view_readings"] and not body["can_receive_alerts"]
 
 
 def test_grant_twice_to_same_caregiver_is_conflict(client, auth_header):
@@ -309,7 +309,7 @@ def test_caregiver_sees_own_patients_with_permissions(client, auth_header):
     row = rows[0]
     assert row["patient_id"] == 1 and row["patient_name"] == "Demo Hasta"
     assert row["can_view_readings"] and row["can_receive_alerts"] and row["can_enter_readings"]
-    assert not row["can_view_ecg"] and not row["can_view_labs"]
+    assert "can_view_ecg" not in row and not row["can_view_labs"]
 
 
 def test_caregiver_response_has_no_health_data(client, auth_header):
@@ -352,3 +352,32 @@ def test_check_caregiver_permission_ignores_ended_assignment(client, db, auth_he
 def test_check_caregiver_permission_rejects_unknown_permission(db):
     with pytest.raises(ValueError):
         check_caregiver_permission(db, 4, 1, "can_view_readings = 1 OR 1")
+
+
+def test_ecg_permission_rejected(client, db, auth_header):
+    """TC-152: geçerli izinle birlikte gönderilse bile EKG yetkisi verilemez."""
+    headers = auth_header(HASTA)
+    cid = _new_caregiver(db)
+    result = _grant(client, headers, cid, can_view_ecg=True, can_view_labs=True)
+    assert result.status_code == 422
+    assert _grant(client, headers, cid, can_view_labs=True).status_code == 201
+
+    url = f"/api/caregiverassignments/{SEED_CAREGIVER_ASSIGNMENT}"
+    result = client.patch(url, headers=headers, json={"can_view_ecg": True, "can_view_labs": True})
+    assert result.status_code == 422
+    assert check_caregiver_permission(db, 4, 1, "can_view_labs") is False
+    with pytest.raises(ValueError):
+        check_caregiver_permission(db, 4, 1, "can_view_ecg")
+
+
+def test_legacy_ecg_permission_hidden(client, db, auth_header):
+    """TC-152: eski kayıtta açık olsa da iki ekranın yanıtında EKG bulunmaz."""
+    db.execute(text("UPDATE PatientAssignments SET can_view_ecg = 1 WHERE assignment_id = 2"))
+    patient = client.get("/api/patients/me/caregivers", headers=auth_header(HASTA))
+    caregiver = client.get("/api/caregiver/patients", headers=auth_header(BAKICI))
+    assert "can_view_ecg" not in patient.json()[0]
+    assert "can_view_ecg" not in caregiver.json()[0]
+    result = client.patch("/api/caregiverassignments/2", headers=auth_header(HASTA),
+                          json={"can_view_labs": True})
+    assert result.status_code == 200
+    assert db.execute(text("SELECT can_view_ecg FROM PatientAssignments WHERE assignment_id = 2")).scalar() == 0
