@@ -10,8 +10,8 @@ Hasta tarafı (yalnızca HASTA):
 Bakıcı tarafı (yalnızca BAKICI):
     GET   /api/caregiver/patients                     -> baktığım hastalar ve izinlerim
 
-Kurallar (Diamond Code, Toplantı 1, karar 5 ve 6):
-- Bakıcı kendi hesabını açar. Hasta onu e-posta adresiyle bulur.
+Kurallar (CR-08 ve CR-11):
+- Bakıcı kendi hesabını açar. Hasta e-posta veya davet kodu ile izin verebilir.
   Aramada yalnızca AKTİF ve BAKICI rolündeki hesaplar çıkar.
 - 4 izin vardır (ölçüm görme, laboratuvar görme, uyarı alma, ölçüm girme)
   ve hepsi varsayılan olarak KAPALIDIR.
@@ -23,10 +23,11 @@ Kurallar (Diamond Code, Toplantı 1, karar 5 ve 6):
 """
 from __future__ import annotations
 
+import secrets
 from datetime import date, datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from pydantic import BaseModel, ConfigDict
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -204,6 +205,14 @@ def grant_caregiver(
 ):
     pid = _my_patient_id(db, user.user_id)
 
+    assignment_id = _grant(db, request, pid, user.user_id, body, user.user_id)
+    db.commit()
+    return _load_assignment(db, assignment_id)
+
+
+def _grant(db: Session, request: Request, pid: int, owner_id: int, body: GrantRequest, actor_id: int) -> int:
+    """E-posta ve davet aynı izin kurallarını kullanır. İşlemi çağıran kaydeder."""
+    db.execute(text("SELECT patient_id FROM Patients WHERE patient_id=:p FOR UPDATE"), {"p": pid})
     caregiver = db.execute(
         text(
             """
@@ -220,7 +229,7 @@ def grant_caregiver(
         text(
             "SELECT assignment_id, status, start_date FROM PatientAssignments "
             "WHERE patient_id = :pid AND assignee_user_id = :cid AND assignment_type = 'CAREGIVER' "
-            "ORDER BY assignment_id DESC"
+            "ORDER BY assignment_id DESC FOR UPDATE"
         ),
         {"pid": pid, "cid": body.caregiver_user_id},
     ).mappings().all()
@@ -243,7 +252,7 @@ def grant_caregiver(
                 + ", ".join(f"{p} = :{p}" for p in CAREGIVER_PERMISSIONS)
                 + " WHERE assignment_id = :id"
             ),
-            {"g": user.user_id, "id": assignment_id, **perms},
+            {"g": owner_id, "id": assignment_id, **perms},
         )
     else:
         result = db.execute(
@@ -255,17 +264,16 @@ def grant_caregiver(
                 + ", ".join(f":{p}" for p in CAREGIVER_PERMISSIONS)
                 + ")"
             ),
-            {"pid": pid, "cid": body.caregiver_user_id, "g": user.user_id, "sd": today, **perms},
+            {"pid": pid, "cid": body.caregiver_user_id, "g": owner_id, "sd": today, **perms},
         )
         assignment_id = int(result.lastrowid)
 
     log_action(
-        db, "CAREGIVER_GRANT", "SUCCESS", user_id=user.user_id, patient_id=pid,
+        db, "CAREGIVER_GRANT", "SUCCESS", user_id=actor_id, patient_id=pid,
         entity_type="PatientAssignments", entity_id=assignment_id, ip_address=_ip(request),
         details=_perm_summary(perms),
     )
-    db.commit()
-    return _load_assignment(db, assignment_id)
+    return assignment_id
 
 
 @router.patch("/caregiverassignments/{assignment_id}", response_model=CaregiverAssignment)
@@ -398,3 +406,154 @@ def list_caregiver_patients(
         if summary is not None and row["doctor_name"]:
             summary.doctors.append(PanelDoctor(name=row["doctor_name"], specialty=row["specialty"]))
     return list(cards.values())
+
+
+# CR-11: hasta tek kullanımlık davet oluşturur, yalnızca bakıcı kullanır.
+class InviteInput(Permissions):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class InviteOut(Permissions):
+    id: int
+    expires_at: datetime
+
+
+class CreatedInvite(InviteOut):
+    code: str
+
+
+class AcceptInvite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    code: str = Field(pattern=r"^[0-9]{6}$")
+
+
+_PENDING = "status='ACTIVE' AND expires_at > UTC_TIMESTAMP()"
+_INVALID = "Davet kodu geçersiz, kullanılmış veya süresi dolmuş."
+
+
+def _new_code(db: Session) -> str:
+    # 004'te code üzerinde UNIQUE yok. Üreticiler aynı sabit satırda sıraya girer.
+    # Kilit, davetin kaydı tamamlanınca otomatik bırakılır.
+    db.execute(text("SELECT role_id FROM Roles WHERE role_name='HASTA' FOR UPDATE")).scalar_one()
+    for _ in range(32):
+        code = f"{secrets.randbelow(1_000_000):06d}"
+        exists = db.execute(text(
+            "SELECT invite_id FROM CaregiverInvites WHERE code=:code "
+            "AND expires_at > UTC_TIMESTAMP() LIMIT 1 FOR UPDATE"
+        ), {"code": code}).first()
+        if not exists:
+            return code
+    raise HTTPException(503, "Davet kodu oluşturulamadı. Lütfen tekrar deneyin.")
+
+
+def _check_attempts(db: Session, uid: int) -> None:
+    # Altı haneli kodlar için aynı hesaptaki eşzamanlı denemeleri de sınırla.
+    db.execute(text("SELECT user_id FROM Users WHERE user_id=:u FOR UPDATE"), {"u": uid})
+    attempts = db.execute(text(
+        "SELECT log_id FROM AuditLogs WHERE user_id=:u AND action_type='INVITE_INVALID' "
+        "AND occurred_at > UTC_TIMESTAMP() - INTERVAL 15 MINUTE LIMIT 5 FOR UPDATE"
+    ), {"u": uid}).all()
+    if len(attempts) >= 5:
+        raise HTTPException(429, "Çok sayıda hatalı kod girdiniz. 15 dakika sonra tekrar deneyin.")
+
+
+def _invite_out(row) -> InviteOut:
+    return InviteOut(id=row["invite_id"], expires_at=row["expires_at"].replace(tzinfo=timezone.utc),
+                     **{key: row[key] for key in CAREGIVER_PERMISSIONS})
+
+
+@router.get("/patients/me/invites", response_model=list[InviteOut])
+def pending_invites(
+    user: CurrentUser = Depends(require_role(Role.HASTA)),
+    db: Session = Depends(get_db),
+):
+    pid = _my_patient_id(db, user.user_id)
+    rows = db.execute(text(
+        "SELECT invite_id, expires_at, " + ", ".join(CAREGIVER_PERMISSIONS)
+        + " FROM CaregiverInvites WHERE patient_id=:p AND " + _PENDING + " ORDER BY invite_id DESC"
+    ), {"p": pid}).mappings()
+    return [_invite_out(row) for row in rows]
+
+
+@router.post("/patients/me/invites", response_model=CreatedInvite, status_code=201)
+def create_invite(
+    body: InviteInput, request: Request, response: Response,
+    user: CurrentUser = Depends(require_role(Role.HASTA)),
+    db: Session = Depends(get_db),
+):
+    pid = _my_patient_id(db, user.user_id)
+    code = _new_code(db)
+    result = db.execute(text(
+        "INSERT INTO CaregiverInvites (patient_id, code, created_at, expires_at, "
+        + ", ".join(CAREGIVER_PERMISSIONS)
+        + ") VALUES (:p, :code, UTC_TIMESTAMP(), DATE_ADD(UTC_TIMESTAMP(), INTERVAL 24 HOUR), "
+        + ", ".join(":" + key for key in CAREGIVER_PERMISSIONS) + ")"
+    ), {"p": pid, "code": code, **body.model_dump()})
+    iid = result.lastrowid
+    end = db.execute(text("SELECT expires_at FROM CaregiverInvites WHERE invite_id=:i"), {"i": iid}).scalar_one()
+    log_action(db, "INVITE_CREATED", "SUCCESS", user_id=user.user_id, patient_id=pid,
+               entity_type="CaregiverInvites", entity_id=iid, ip_address=_ip(request))
+    db.commit()
+    response.headers["Cache-Control"] = "no-store"
+    return CreatedInvite(id=iid, expires_at=end.replace(tzinfo=timezone.utc),
+                         code=code, **body.model_dump())
+
+
+@router.post("/patients/me/invites/{invite_id}/cancel")
+def cancel_invite(
+    invite_id: int, request: Request,
+    user: CurrentUser = Depends(require_role(Role.HASTA)),
+    db: Session = Depends(get_db),
+):
+    pid = _my_patient_id(db, user.user_id)
+    result = db.execute(text(
+        "UPDATE CaregiverInvites SET status='CANCELLED', cancelled_at=UTC_TIMESTAMP() "
+        "WHERE invite_id=:i AND patient_id=:p AND " + _PENDING
+    ), {"i": invite_id, "p": pid})
+    if result.rowcount != 1:
+        raise HTTPException(404, "Bekleyen davet bulunamadı. Listeyi yenileyin.")
+    log_action(db, "INVITE_CANCELLED", "SUCCESS", user_id=user.user_id, patient_id=pid,
+               entity_type="CaregiverInvites", entity_id=invite_id, ip_address=_ip(request))
+    db.commit()
+    return {"cancelled": True}
+
+
+@router.post("/caregiver/invites/accept")
+def accept_invite(
+    body: AcceptInvite, request: Request,
+    user: CurrentUser = Depends(require_role(Role.BAKICI)),
+    db: Session = Depends(get_db),
+):
+    _check_attempts(db, user.user_id)
+    # Belirsiz bir eşleşmede hiçbir hastayı seçme.
+    matches = db.execute(text(
+        "SELECT invite_id, patient_id, " + ", ".join(CAREGIVER_PERMISSIONS)
+        + " FROM CaregiverInvites WHERE code=:code AND " + _PENDING + " LIMIT 2 FOR UPDATE"
+    ), {"code": body.code}).mappings().all()
+    if len(matches) != 1:
+        log_action(db, "INVITE_INVALID", "DENIED", user_id=user.user_id, ip_address=_ip(request))
+        db.commit()
+        raise HTTPException(404, _INVALID)
+    invite = matches[0]
+    pid = invite["patient_id"]
+    owner = db.execute(text("""
+        SELECT p.user_id FROM Patients p JOIN Users u ON u.user_id=p.user_id
+        JOIN Roles r ON u.role_id=r.role_id
+        WHERE p.patient_id=:p AND u.is_active=1 AND r.role_name='HASTA' FOR UPDATE
+    """), {"p": pid}).scalar()
+    if owner is None:
+        raise HTTPException(404, _INVALID)
+    grant = GrantRequest(caregiver_user_id=user.user_id,
+                         **{key: bool(invite[key]) for key in CAREGIVER_PERMISSIONS})
+    assignment_id = _grant(db, request, pid, owner, grant, user.user_id)
+    changed = db.execute(text(
+        "UPDATE CaregiverInvites SET status='USED', used_at=UTC_TIMESTAMP(), used_by_user_id=:u "
+        "WHERE invite_id=:i AND " + _PENDING
+    ), {"u": user.user_id, "i": invite["invite_id"]})
+    if changed.rowcount != 1:
+        db.rollback()
+        raise HTTPException(404, _INVALID)
+    log_action(db, "INVITE_ACCEPTED", "SUCCESS", user_id=user.user_id, patient_id=pid,
+               entity_type="CaregiverInvites", entity_id=invite["invite_id"], ip_address=_ip(request))
+    db.commit()
+    return {"assignment_id": assignment_id}
