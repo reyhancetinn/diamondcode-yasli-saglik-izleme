@@ -85,11 +85,12 @@ export default function CaregiverPanelPage() {
   useEffect(() => {
     let active = true
     let loading = false
-    async function load() {
+    // background: 30 sn'lik ve sekmeye dönüşteki yenilemeler oturumu uzatmaz (CR-09, FR-05)
+    async function load(background = false) {
       if (loading || document.hidden) return
       loading = true
       try {
-        const list = await apiGet<PanelPatient[]>('/caregiver/patients?panel=true')
+        const list = await apiGet<PanelPatient[]>('/caregiver/patients?panel=true', { background })
         if (active) {
           setPatients(list)
           setError(null)
@@ -104,12 +105,13 @@ export default function CaregiverPanelPage() {
       }
     }
     load()
-    const timer = window.setInterval(load, 30_000)
-    document.addEventListener('visibilitychange', load)
+    const refresh = () => load(true)
+    const timer = window.setInterval(refresh, 30_000)
+    document.addEventListener('visibilitychange', refresh)
     return () => {
       active = false
       window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', load)
+      document.removeEventListener('visibilitychange', refresh)
     }
   }, [])
 
