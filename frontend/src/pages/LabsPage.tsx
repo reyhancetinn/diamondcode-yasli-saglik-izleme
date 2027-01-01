@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { matchesPatientLink } from './patientLink'
 import { ApiError, apiGet, apiPatch, apiPost, type AccessiblePatient, type LabResult } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
 
@@ -71,7 +72,9 @@ function LabTrend({ rows }: { rows: LabResult[] }) {
   )
 }
 
-export default function LabsPage() {
+// Proje 3 (D1): hasta dosyasında sekme olarak açılırken `patientId` verilir;
+// o zaman başlık ve hasta seçimi gizlenir, yalnızca o hasta gösterilir.
+export default function LabsPage({ patientId: fixedPatientId }: { patientId?: number } = {}) {
   const { user } = useAuth()
   const [patients, setPatients] = useState<AccessiblePatient[] | null>(null)
   const [patientId, setPatientId] = useState<number | null>(null)
@@ -102,15 +105,16 @@ export default function LabsPage() {
         const list = all.filter((p) => p.can_view_labs)
         setPatients(list)
         // Doktor panelinden gelindiyse (?hasta=ID) o hasta seçili açılır (G2).
-        const wanted = Number(new URLSearchParams(window.location.search).get('hasta'))
+        const wanted = fixedPatientId ?? Number(new URLSearchParams(window.location.search).get('hasta'))
         const preselect = list.find((p) => p.patient_id === wanted) ?? list[0]
-        if (preselect) setPatientId(preselect.patient_id)
+        const valid = preselect && matchesPatientLink(window.location.search, preselect.patient_id)
+        setPatientId(valid ? preselect.patient_id : null)
       })
       .catch((err) => setError(err instanceof ApiError ? err.message : 'Hasta listesi yüklenemedi.'))
     apiGet<SupportedTest[]>('/labs/tests')
       .then(setTests)
       .catch(() => setTests([]))
-  }, [])
+  }, [fixedPatientId])
 
   const loadLabs = useCallback(() => {
     if (patientId == null) return
@@ -198,6 +202,14 @@ export default function LabsPage() {
   }
 
   if (patients === null && !error) return <p>Yükleniyor…</p>
+  if (patients === null) return <p className="alert alert-error" role="alert">{error}</p>
+  if (patientId === null && new URLSearchParams(window.location.search).has('hasta')) {
+    return (
+      <p className="alert alert-error" role="alert">
+        Bu hastaya erişilemiyor. Panelinizden geçerli bir hasta seçin.
+      </p>
+    )
+  }
   if (patients && patients.length === 0)
     return (
       <section>
@@ -208,9 +220,9 @@ export default function LabsPage() {
 
   return (
     <section>
-      <h1>Laboratuvar sonuçları</h1>
+      {!fixedPatientId && <h1>Laboratuvar sonuçları</h1>}
 
-      {patients && patients.length > 1 && (
+      {!fixedPatientId && patients && patients.length > 1 && (
         <p>
           <label>
             Hasta:{' '}
