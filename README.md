@@ -104,7 +104,7 @@ Seed'de kan şekeri `110 → 180` yüklüdür; tetikleyici `260` ölçümü ve �
 | Konu | Davranış | SRS |
 |---|---|---|
 | Şifre | En az 12 karakter, harf ve rakam içerir; bcrypt ile saklanır | FR-04, NFR-02 |
-| Şifre sıfırlama | Bağlantı 30 dk geçerli ve tek kullanımlık. E-posta servisi sonraki aşamada olduğu için geliştirmede (`APP_ENV=development`) bağlantı ekranda ve backend konsolunda gösterilir | FR-04 |
+| Şifre sıfırlama | E-posta servisi bu sürümde yok. Şifresini unutan kullanıcıya yönetici Kullanıcılar ekranından 24 saat geçerli, tek kullanımlık sıfırlama bağlantısı oluşturur (CR-07). "Şifremi unuttum" ekranı bunu anlatır (İ-10). `/api/auth/password-reset/request` uç noktası e-posta servisi eklendiğinde kullanılmak üzere duruyor (geliştirmede bağlantıyı backend konsoluna yazar) | FR-04 |
 | Oturum | Hareketsizlik süresi: doktor/yönetici 15 dk, hasta/bakıcı 30 dk. Her işlemde süre yeniden başlar; dolunca giriş sayfasına yönlenir | FR-05 |
 | Hesap kilidi | 5 hatalı denemede 15 dk kilit | NFR-09 |
 | Hesap yönetimi | Yönetici hesabı askıya alır (açık oturumu hemen kapanır), yeniden etkinleştirir, rol değiştirir; kendi hesabına bu işlemleri yapamaz | FR-07 |
