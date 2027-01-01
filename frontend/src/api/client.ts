@@ -312,6 +312,21 @@ export type AlertRule = {
   approved_by_name: string | null
   created_at: string
   approved_at: string | null
+  is_system: boolean // Proje 3 (CR-10): genel kural = sistem eşiği, doktor değiştiremez
+}
+
+// Proje 3 (D8): hazır kural şablonu; eşik değeri ve kaynak doktordan gelir
+export type RuleTemplate = {
+  key: string
+  title: string
+  reading_type: ReadingType
+  rule_kind: RuleKind
+  operator: string | null
+  field: string | null
+  n: number | null
+  direction: string | null
+  severity: AlertSeverity
+  hint: string
 }
 
 export type RuleCreate = {

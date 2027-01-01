@@ -102,7 +102,8 @@ def test_active_rule_count(client, doctor):
     before = client.get("/api/doctor/dashboard", headers=doctor).json()["totals"]["active_rules"]
     rule_id = client.post("/api/rules", headers=doctor, json={
         "name": "TEST - Panel sayacı", "reading_type": "SPO2", "rule_kind": "THRESHOLD",
-        "condition_params": {"operator": "<", "value": 90}, "severity": "URGENT"}).json()["rule_id"]
+        "condition_params": {"operator": "<", "value": 90}, "severity": "URGENT",
+        "patient_id": 1}).json()["rule_id"]
     client.post(f"/api/rules/{rule_id}/validate", headers=doctor, json={"source_reference": "Test"})
     client.post(f"/api/rules/{rule_id}/activate", headers=doctor)
     after = client.get("/api/doctor/dashboard", headers=doctor).json()["totals"]["active_rules"]

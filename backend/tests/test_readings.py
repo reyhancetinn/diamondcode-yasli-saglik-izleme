@@ -137,16 +137,8 @@ def test_glucose_mmol_is_converted_to_mgdl(client, db, auth_header):
 
 # --------------------------------------------------------------- kural motoru entegrasyonu
 def test_reading_triggers_active_threshold_alert(client, db, auth_header):
-    # Demo akışı: doktor kuralı aktifleştirir, sonra yüksek ölçüm uyarı üretir.
-    db.execute(text(
-        """
-        INSERT INTO AlertRules (patient_id, created_by_user_id, approved_by_user_id, name, reading_type,
-            rule_kind, condition_params, severity, approval_status, source_reference, version, approved_at)
-        VALUES (NULL, 2, 2, 'TEST-aktif-kan-sekeri', 'GLUCOSE', 'THRESHOLD',
-            JSON_OBJECT('operator','>=','value',250), 'WARNING', 'ACTIVE', 'test', 1, UTC_TIMESTAMP())
-        """
-    ))
-    db.commit()
+    # Demo akışı: yüksek ölçüm uyarı üretir. Proje 3 (CR-10): seed'deki sistem eşiği
+    # (kan şekeri >= 250, TEST değeri) kurulumla birlikte aktif gelir.
     r = _post(client, auth_header(SEED_USERS["hasta"]), _glucose(260, measured_at=f"{DAY} 16:00:00"))
     assert r.status_code == 201, r.text
     alerts = r.json()["triggered_alerts"]

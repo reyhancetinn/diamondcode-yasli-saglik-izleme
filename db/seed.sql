@@ -60,20 +60,21 @@ INSERT INTO PatientAssignments
   (1, 1, 2, 1, 'DOCTOR',   1,1,1,1,0,'ACTIVE','2026-12-02'),   -- yöneticinin atadığı doktor
   (2, 1, 4, 3, 'CAREGIVER',1,0,0,1,1,'ACTIVE','2026-12-02');    -- hastanın yetkilendirdiği bakıcı
 
--- Test kuralları (Akış 2) --------------------------------------------
--- KLİNİK DEĞİLDİR - yalnızca demo. İKİSİ de DRAFT: demoda doktor onaylayıp
--- aktifleştirir (DRAFT -> CLINICALLY_VALIDATED -> ACTIVE). Seed'de hiçbir kural
--- ACTIVE değildir; motor yalnızca ACTIVE kuralda uyarı üretir (BR-13/FR-27).
--- DRAFT kuralda approved_by/approved_at boştur; onay anında doldurulur.
+-- Sistem eşikleri (Akış 2) -------------------------------------------
+-- KLİNİK DEĞİLDİR - değerler müşteriyle kararlaştırılan TEST değerleridir; gerçek
+-- kullanımda Diamond Code'un onayladığı klinik eşiklerle değiştirilir.
+-- Proje 3 (CR-10): genel kurallar (patient_id boş) sistem eşiğidir; doktorlar değiştiremez.
+-- Kurulumdan sonra uyarı çalışsın diye kural 1 ACTIVE gelir (onay + kaynak dolu).
+-- Kural 2 (eğilim) DRAFT kalır. Doktor kendi hastasına özel sınırı hasta dosyasından yazar.
 INSERT INTO AlertRules
   (rule_id, patient_id, created_by_user_id, name, reading_type, rule_kind,
-   condition_params, severity, approval_status, source_reference, version) VALUES
+   condition_params, severity, approval_status, source_reference, version, approved_by_user_id, approved_at) VALUES
   (1, NULL, 2, 'TEST - Kan şekeri yüksek eşik', 'GLUCOSE', 'THRESHOLD',
-   JSON_OBJECT('operator','>=','value',250), 'WARNING', 'DRAFT',
-   'TEST KURALI - klinik değildir', 1),
+   JSON_OBJECT('operator','>=','value',250), 'WARNING', 'ACTIVE',
+   'TEST KURALI - klinik değildir', 1, 2, UTC_TIMESTAMP()),
   (2, NULL, 2, 'TEST - Kan şekeri art arda artış', 'GLUCOSE', 'TREND',
    JSON_OBJECT('n',3,'direction','increasing'), 'INFO', 'DRAFT',
-   'TEST KURALI - klinik değildir', 1);
+   'TEST KURALI - klinik değildir', 1, NULL, NULL);
 
 -- Ölçümler (patient 1, hasta kendisi girdi) --------------------------
 -- NOT: 260'lık tetikleyici ölçüm ve örnek Alerts kaydı BİLİNÇLİ olarak
