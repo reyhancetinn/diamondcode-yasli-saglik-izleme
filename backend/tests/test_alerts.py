@@ -312,11 +312,24 @@ def test_unassigned_doctor_cannot_touch_alert(client, db, h, alert_id):
     {"resolution_action": "PATIENT_CALLED", "review_note": "  "},
     {"resolution_action": "PATIENT_CALLED", "review_note": "x" * 2001},
     {"resolution_action": "SILINDI", "review_note": "Geçersiz aksiyon"},
+    # READING_VOIDED'u yalnızca sistem yazar (ölçüm iptal edilince, CR-12); doktor seçemez
+    {"resolution_action": "READING_VOIDED", "review_note": "Elle seçilemez"},
 ])
 def test_resolve_requires_action_and_note(client, h, alert_id, body):
     post(client, h["doktor"], alert_id, "take")
     r = client.post(f"/api/alerts/{alert_id}/resolve", headers=h["doktor"], json=body)
     assert r.status_code == 422
+
+
+def test_alert_closed_by_voided_reading_is_listed(client, db, h, alert_id):
+    """Ölçüm iptal edilince sistemin READING_VOIDED ile kapattığı uyarı listede okunabilir (CR-12).
+    Kapatan kişi ölçümü iptal eden kullanıcıdır (chk_al_resolved)."""
+    db.execute(text("UPDATE Alerts SET status = 'RESOLVED', reviewed_by_user_id = 3, reviewed_at = UTC_TIMESTAMP(), "
+                    "resolution_action = 'READING_VOIDED', review_note = 'Ölçüm iptal edildi' "
+                    "WHERE alert_id = :id"), {"id": alert_id})
+    rows = client.get("/api/alerts", params={"status": "RESOLVED"}, headers=h["doktor"]).json()
+    a = next(x for x in rows if x["alert_id"] == alert_id)
+    assert a["resolution_action"] == "READING_VOIDED"
 
 
 def test_unknown_alert_is_404(client, h):
