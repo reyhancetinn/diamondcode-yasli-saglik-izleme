@@ -186,8 +186,11 @@ export default function ReadingsPage({ patientId: fixedPatientId }: { patientId?
     setError(null)
     setNotice(null)
     try {
-      await apiPost(`/readings/${r.reading_id}/void`, { reason: reason.trim() })
-      setNotice('Ölçüm iptal edildi.')
+      const res = await apiPost<{ closed_alerts?: number }>(`/readings/${r.reading_id}/void`, { reason: reason.trim() })
+      // CR-12: ölçümün oluşturduğu uyarı kapandıysa kullanıcıya söylenir
+      setNotice(res.closed_alerts
+        ? 'Ölçüm iptal edildi. Bu ölçümün oluşturduğu uyarı da kapatıldı.'
+        : 'Ölçüm iptal edildi.')
       loadReadings()
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'İptal yapılamadı.')
