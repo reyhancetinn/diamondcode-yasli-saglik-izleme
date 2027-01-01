@@ -140,3 +140,65 @@ def test_successful_login_resets_counter(client, db):
 
 def test_me_without_token_returns_401(client):
     assert client.get("/api/auth/me").status_code == 401
+
+
+# ---------------------------------------------------------------- CR-09 beni hatırla
+def _token_days(token: str) -> float:
+    import jwt as _jwt
+    p = _jwt.decode(token, options={"verify_signature": False})
+    return (p["exp"] - p["iat"]) / 86400
+
+
+def _login(client, email, remember):
+    return client.post(
+        "/api/auth/login", json={"email": email, "password": "Demo1234!Demo", "remember_me": remember}
+    )
+
+
+def test_remember_me_gives_patient_long_session_and_renewal_keeps_it(client):
+    r = _login(client, "hasta@demo.local", True)
+    assert r.status_code == 200
+    data = r.json()
+    assert data["expires_in_minutes"] == 30 * 24 * 60
+    assert _token_days(data["access_token"]) > 29
+    me = client.get("/api/auth/me", headers={"Authorization": f"Bearer {data['access_token']}"})
+    assert me.status_code == 200
+    assert _token_days(me.headers["X-Session-Token"]) > 29       # kayan oturumda da uzun kalır
+
+
+def test_remember_me_works_for_caregiver(client):
+    data = _login(client, "bakici@demo.local", True).json()
+    assert data["expires_in_minutes"] == 30 * 24 * 60
+
+
+def test_remember_me_is_ignored_for_doctor_and_admin(client):
+    for email in ("doktor@demo.local", "admin@demo.local"):
+        data = _login(client, email, True).json()
+        assert data["expires_in_minutes"] == 15
+        assert _token_days(data["access_token"]) < 0.02
+        me = client.get("/api/auth/me", headers={"Authorization": f"Bearer {data['access_token']}"})
+        assert _token_days(me.headers["X-Session-Token"]) < 0.02
+
+
+def test_without_remember_me_patient_session_stays_30_minutes(client):
+    data = _login(client, "hasta@demo.local", False).json()
+    assert data["expires_in_minutes"] == 30
+    me = client.get("/api/auth/me", headers={"Authorization": f"Bearer {data['access_token']}"})
+    assert _token_days(me.headers["X-Session-Token"]) < 0.03
+
+
+def test_remembered_session_is_cut_when_account_is_deactivated(client, db):
+    data = _login(client, "hasta@demo.local", True).json()
+    db.execute(text("UPDATE Users SET is_active = 0 WHERE user_id = 3"))
+    me = client.get("/api/auth/me", headers={"Authorization": f"Bearer {data['access_token']}"})
+    assert me.status_code == 401
+
+
+def test_background_refresh_does_not_extend_session(client):
+    # CR-09 / FR-05: 30 sn'lik rozet yenilemesi oturumu uzatmamalı; kullanıcı isteği uzatır.
+    data = _login(client, "doktor@demo.local", False).json()
+    auth = {"Authorization": f"Bearer {data['access_token']}"}
+    bg = client.get("/api/alerts/summary", headers={**auth, "X-Background-Refresh": "1"})
+    assert bg.status_code == 200 and "X-Session-Token" not in bg.headers
+    fg = client.get("/api/alerts/summary", headers=auth)
+    assert fg.status_code == 200 and "X-Session-Token" in fg.headers

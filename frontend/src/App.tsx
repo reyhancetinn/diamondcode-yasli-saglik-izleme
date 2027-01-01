@@ -3,6 +3,7 @@ import { AuthProvider, useAuth } from './auth/AuthContext'
 import { ROLE_LABELS } from './auth/roles'
 import ProtectedRoute from './auth/ProtectedRoute'
 import AlertBadge from './components/AlertBadge'
+import SessionWarning from './components/SessionWarning'
 import AdminAssignmentsPage from './pages/AdminAssignmentsPage'
 import AdminPendingUsersPage from './pages/AdminPendingUsersPage'
 import AdminUsersPage from './pages/AdminUsersPage'
@@ -86,6 +87,7 @@ export default function App() {
     <AuthProvider>
       <BrowserRouter>
         <TopBar />
+        <SessionWarning />
         <main className="container">
           <Routes>
             <Route path="/" element={<HomePage />} />
