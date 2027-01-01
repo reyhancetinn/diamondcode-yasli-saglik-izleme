@@ -55,7 +55,9 @@ function todayStr(offsetDays = 0) {
   return toLocalInput(new Date(Date.now() + offsetDays * DAY_MS)).slice(0, 10)
 }
 
-export default function ReadingsPage() {
+// Proje 3 (D1): hasta dosyasında sekme olarak açılırken `patientId` verilir;
+// o zaman başlık ve hasta seçimi gizlenir, yalnızca o hasta gösterilir.
+export default function ReadingsPage({ patientId: fixedPatientId }: { patientId?: number } = {}) {
   const [patients, setPatients] = useState<AccessiblePatient[] | null>(null)
   const [patientId, setPatientId] = useState<number | null>(null)
   const [readings, setReadings] = useState<Reading[] | null>(null)
@@ -86,13 +88,13 @@ export default function ReadingsPage() {
       .then((list) => {
         setPatients(list)
         // Doktor panelinden gelindiyse (?hasta=ID) o hasta seçili açılır (G2).
-        const wanted = Number(new URLSearchParams(window.location.search).get('hasta'))
+        const wanted = fixedPatientId ?? Number(new URLSearchParams(window.location.search).get('hasta'))
         const preselect = list.find((p) => p.patient_id === wanted) ?? list[0]
         const valid = preselect && matchesPatientLink(window.location.search, preselect.patient_id)
         setPatientId(valid ? preselect.patient_id : null)
       })
       .catch((err) => setError(err instanceof ApiError ? err.message : 'Hasta listesi yüklenemedi.'))
-  }, [])
+  }, [fixedPatientId])
 
   const selectedPatient = useMemo(
     () => patients?.find((p) => p.patient_id === patientId) ?? null,
@@ -221,9 +223,9 @@ export default function ReadingsPage() {
 
   return (
     <section>
-      <h1>Ölçümler</h1>
+      {!fixedPatientId && <h1>Ölçümler</h1>}
 
-      {patients && patients.length > 1 && (
+      {!fixedPatientId && patients && patients.length > 1 && (
         <p>
           <label>
             Hasta:{' '}

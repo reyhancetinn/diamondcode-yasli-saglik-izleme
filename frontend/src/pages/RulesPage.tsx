@@ -30,7 +30,9 @@ function describe(rule: AlertRule): string {
   return `${READING_LABELS[rule.reading_type]} ${field}art arda ${p.n} ölçümde ${DIRECTION_TEXT[String(p.direction)] ?? p.direction}`
 }
 
-export default function RulesPage() {
+// Proje 3 (D1): hasta dosyasında "Bu hastanın sınırları" sekmesi olarak `patientId` ile açılır;
+// o hastaya özel kurallar ve herkese uygulanan genel kurallar gösterilir, yeni kural o hastaya yazılır.
+export default function RulesPage({ patientId: fixedPatientId }: { patientId?: number } = {}) {
   const { user } = useAuth()
   const isAdmin = user?.role === 'YONETICI'
   const [rules, setRules] = useState<AlertRule[] | null>(null)
@@ -111,7 +113,7 @@ export default function RulesPage() {
   const [n, setN] = useState('3')
   const [direction, setDirection] = useState('increasing')
   const [severity, setSeverity] = useState<AlertSeverity>('WARNING')
-  const [patientId, setPatientId] = useState('')
+  const [patientId, setPatientId] = useState(fixedPatientId ? String(fixedPatientId) : '')
   const [formErrors, setFormErrors] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
 
@@ -119,9 +121,11 @@ export default function RulesPage() {
     setError(null)
     const q = statusFilter === 'ALL' ? '' : `?approval_status=${statusFilter}`
     apiGet<AlertRule[]>(`/rules${q}`)
-      .then(setRules)
+      .then((list) => setRules(fixedPatientId
+        ? list.filter((r) => r.patient_id === fixedPatientId || r.patient_id === null)
+        : list))
       .catch((err) => setError(err instanceof ApiError ? err.message : 'Kurallar yüklenemedi.'))
-  }, [statusFilter])
+  }, [statusFilter, fixedPatientId])
 
   useEffect(load, [load])
   useEffect(() => {
@@ -219,7 +223,7 @@ export default function RulesPage() {
   return (
     <section>
       <div className="dash-head">
-        <h1>Uyarı kuralları</h1>
+        {fixedPatientId ? <h2>Bu hastaya uygulanan kurallar</h2> : <h1>Uyarı kuralları</h1>}
         {!showForm && !isAdmin && (
           <button type="button" className="btn btn-primary" onClick={() => { setShowForm(true); setFormErrors({}) }}>
             + Yeni kural

@@ -2,6 +2,7 @@ import { BrowserRouter, Link, Route, Routes, useNavigate } from 'react-router-do
 import { AuthProvider, useAuth } from './auth/AuthContext'
 import { ROLE_LABELS } from './auth/roles'
 import ProtectedRoute from './auth/ProtectedRoute'
+import AlertBadge from './components/AlertBadge'
 import AdminAssignmentsPage from './pages/AdminAssignmentsPage'
 import AdminPendingUsersPage from './pages/AdminPendingUsersPage'
 import AdminUsersPage from './pages/AdminUsersPage'
@@ -13,6 +14,7 @@ import HomePage from './pages/HomePage'
 import KvkkPage from './pages/KvkkPage'
 import LabsPage from './pages/LabsPage'
 import LoginPage from './pages/LoginPage'
+import PatientFilePage from './pages/PatientFilePage'
 import ProfilePage from './pages/ProfilePage'
 import ReadingsPage from './pages/ReadingsPage'
 import RegisterPage from './pages/RegisterPage'
@@ -35,7 +37,11 @@ function TopBar() {
             <Link to="/panel">Panelim</Link>
             {user.role !== 'YONETICI' && <Link to="/olcumler">Ölçümler</Link>}
             {user.role !== 'YONETICI' && <Link to="/laboratuvar">Laboratuvar</Link>}
-            {user.role !== 'YONETICI' && <Link to="/uyarilar">Uyarılar</Link>}
+            {user.role !== 'YONETICI' && (
+              <Link to="/uyarilar">
+                Uyarılar <AlertBadge />
+              </Link>
+            )}
             {(user.role === 'DOKTOR' || user.role === 'YONETICI') && <Link to="/kurallar">Kurallar</Link>}
             {user.role === 'HASTA' && <Link to="/bakicilarim">Bakıcılarım</Link>}
             {user.role === 'YONETICI' && <Link to="/yonetici/onay-bekleyenler">Onay bekleyenler</Link>}
@@ -133,6 +139,14 @@ export default function App() {
               element={
                 <ProtectedRoute roles={['HASTA']}>
                   <CaregiversPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/hasta/:id"
+              element={
+                <ProtectedRoute roles={['DOKTOR']}>
+                  <PatientFilePage />
                 </ProtectedRoute>
               }
             />
