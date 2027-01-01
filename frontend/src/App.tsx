@@ -1,5 +1,6 @@
-import { BrowserRouter, Link, Route, Routes, useNavigate } from 'react-router-dom'
+import { BrowserRouter, Link, Navigate, Route, Routes, useNavigate } from 'react-router-dom'
 import { AuthProvider, useAuth } from './auth/AuthContext'
+import { MENU } from './auth/menu'
 import { ROLE_LABELS } from './auth/roles'
 import ProtectedRoute from './auth/ProtectedRoute'
 import AlertBadge from './components/AlertBadge'
@@ -21,36 +22,40 @@ import RegisterPage from './pages/RegisterPage'
 import ResetPasswordPage from './pages/ResetPasswordPage'
 import RulesPage from './pages/RulesPage'
 
-// Üst menü: giriş yapılmışsa role göre bağlantılar, değilse Giriş / Kayıt.
-// Yeni sayfa ekleyenler buraya kendi bağlantılarını rol koşuluyla ekler.
+// Üst menü: giriş yapılmışsa rolün menüsü (auth/menu.ts), değilse Giriş / Kayıt.
+// Giriş yapmış kullanıcıya "Ana sayfa" gösterilmez (İ-11).
 function TopBar() {
   const { user, logout } = useAuth()
   const navigate = useNavigate()
 
   return (
     <header className="topbar">
-      <strong>Akıllı Yaşlı Sağlığı İzleme</strong>
+      <Link to={user ? '/panel' : '/'} className="topbar-brand">
+        <strong>Akıllı Yaşlı Sağlığı İzleme</strong>
+      </Link>
       <nav>
-        <Link to="/">Ana sayfa</Link>
         {user ? (
           <>
-            <Link to="/panel">Panelim</Link>
-            {user.role !== 'YONETICI' && <Link to="/olcumler">Ölçümler</Link>}
-            {user.role !== 'YONETICI' && <Link to="/laboratuvar">Laboratuvar</Link>}
-            {user.role !== 'YONETICI' && (
-              <Link to="/uyarilar">
-                Uyarılar <AlertBadge />
+            {MENU[user.role].map((item) => (
+              <Link key={item.to} to={item.to}>
+                {item.label}
+                {item.badge && (
+                  <>
+                    {' '}
+                    <AlertBadge />
+                  </>
+                )}
+              </Link>
+            ))}
+            {user.role === 'HASTA' ? (
+              <span className="topbar-user">
+                {user.full_name} · {ROLE_LABELS[user.role]}
+              </span>
+            ) : (
+              <Link to="/profil" className="topbar-user" title="Profilim">
+                {user.full_name} · {ROLE_LABELS[user.role]}
               </Link>
             )}
-            {(user.role === 'DOKTOR' || user.role === 'YONETICI') && <Link to="/kurallar">Kurallar</Link>}
-            {user.role === 'HASTA' && <Link to="/bakicilarim">Bakıcılarım</Link>}
-            {user.role === 'YONETICI' && <Link to="/yonetici/onay-bekleyenler">Onay bekleyenler</Link>}
-            {user.role === 'YONETICI' && <Link to="/yonetici/doktor-atamalari">Doktor atamaları</Link>}
-            {user.role === 'YONETICI' && <Link to="/yonetici/kullanicilar">Kullanıcılar</Link>}
-            <Link to="/profil">Profilim</Link>
-            <span className="topbar-user">
-              {user.full_name} · {ROLE_LABELS[user.role]}
-            </span>
             <button
               type="button"
               className="btn btn-light"
@@ -79,6 +84,13 @@ function TopBar() {
   )
 }
 
+// Giriş yapmış kullanıcı ana sayfa yerine kendi paneline gider (İ-11).
+function HomeOrPanel() {
+  const { user, loading } = useAuth()
+  if (loading) return null
+  return user ? <Navigate to="/panel" replace /> : <HomePage />
+}
+
 // Sayfa yönlendirmeleri burada. Yeni ekranlar (paneller vb.) buraya eklenir;
 // giriş gerektirenler ProtectedRoute ile sarılır.
 export default function App() {
@@ -88,7 +100,7 @@ export default function App() {
         <TopBar />
         <main className="container">
           <Routes>
-            <Route path="/" element={<HomePage />} />
+            <Route path="/" element={<HomeOrPanel />} />
             <Route path="/giris" element={<LoginPage />} />
             <Route path="/kayit" element={<RegisterPage />} />
             <Route path="/kvkk-aydinlatma-metni" element={<KvkkPage />} />
