@@ -48,13 +48,13 @@ def panel():
         page.add_init_script("localStorage.setItem('dc_token','test')")
         page.route("**/api/**", respond)
         page.goto("/panel")
-        yield page, posts, replies
+        yield page, posts, replies, data   # data: sahte API yanıtları (test değiştirebilir)
         browser.close()
 
 
 def test_glucose_saved_without_alert(panel):
     """TC-131: karta dokun → değer → Kaydet; tarih gönderilmez, açlık bilgisi gider, "uyarı oluşmadı" yazar."""
-    page, posts, replies = panel
+    page, posts, replies, _ = panel
     qe = page.locator(".quick-entry")
     expect(qe.get_by_role("heading", name="Kan şekeri gir")).to_be_visible()
     replies.append((201, created("GLUCOSE", 110)))
@@ -70,7 +70,7 @@ def test_glucose_saved_without_alert(panel):
 
 def test_alert_result_and_urgent_advice(panel):
     """TC-132: uyarı oluşursa önem ve backend mesajı gösterilir; acilde 112 önerisi çıkar."""
-    page, posts, replies = panel
+    page, posts, replies, _ = panel
     qe = page.locator(".quick-entry")
     replies.append((201, created("GLUCOSE", 260, alerts=[dict(
         alert_id=5, severity="WARNING", status="NOTIFIED",
@@ -91,7 +91,7 @@ def test_alert_result_and_urgent_advice(panel):
 
 def test_bp_with_pulse_sends_two_readings(panel):
     """TC-133: tansiyon + nabız tek formdan; büyük ≤ küçük reddedilir; nabız hatası ayrı söylenir."""
-    page, posts, replies = panel
+    page, posts, replies, _ = panel
     page.locator(".stat-card", has_text="Tansiyon").click()
     qe = page.locator(".quick-entry")
     expect(qe.get_by_role("heading", name="Tansiyon gir")).to_be_visible()
@@ -123,7 +123,7 @@ def test_bp_with_pulse_sends_two_readings(panel):
 
 def test_decimal_comma_and_errors(panel):
     """TC-134: "36,5" kabul edilir; boş değer ve backend'in aralık hatası Türkçe gösterilir; tür değişince eski sonuç silinir."""
-    page, posts, replies = panel
+    page, posts, replies, _ = panel
     page.locator(".stat-card", has_text="Vücut ısısı").click()
     qe = page.locator(".quick-entry")
     qe.get_by_role("button", name="Kaydet").click()
@@ -143,3 +143,26 @@ def test_decimal_comma_and_errors(panel):
     page.locator(".stat-card", has_text="Kilo").click()
     expect(qe.get_by_role("heading", name="Kilo gir")).to_be_visible()
     expect(qe.get_by_role("alert")).to_have_count(0)
+
+
+def test_new_alert_refreshes_panel_and_badge(panel):
+    """TC-141 (Nisa'nın #66 incelemesi): uyarı oluşunca paneldeki "Açık uyarılar" ve menü rozeti sayfa yenilenmeden güncellenir."""
+    page, posts, replies, data = panel
+    expect(page.get_by_text("Açık uyarılar (0)")).to_be_visible()
+
+    new_alert = dict(alert_id=9, patient_id=1, severity="WARNING", status="NOTIFIED",
+                     message="Kan şekeriniz yüksek ölçüldü (260 mg/dL).", generated_at="2027-01-02T08:00:00",
+                     seen_by_me=False, can_acknowledge=True, can_report_unwell=True,
+                     emergency_contact_phone=None, unwell_reported_at=None)
+    # Backend artık bu uyarıyı ve rozet sayısını döner
+    data.update({"alerts": [new_alert], "alerts/summary": dict(badge=1, urgent=0)})
+
+    replies.append((201, created("GLUCOSE", 260, alerts=[dict(alert_id=9, severity="WARNING", status="NOTIFIED",
+                                                               message=new_alert["message"])])))
+    qe = page.locator(".quick-entry")
+    with page.expect_request("**/api/alerts/summary"):
+        qe.get_by_label("Kan şekeri (mg/dL)").fill("260")
+        qe.get_by_role("button", name="Kaydet").click()
+    expect(page.get_by_text("Açık uyarılar (1)")).to_be_visible()
+    expect(page.locator(".alert-item")).to_contain_text("Kan şekeriniz yüksek ölçüldü")
+    expect(page.locator(".nav-badge").first).to_have_text("1")

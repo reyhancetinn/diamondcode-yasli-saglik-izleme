@@ -59,11 +59,13 @@ function PatientContacts() {
 }
 
 export default function PatientDashboard() {
+  // İ-5: hızlı girişte uyarı oluşunca "Açık uyarılar" bölümü yeniden yüklensin (key değişince yeniden kurulur).
+  const [alertsKey, setAlertsKey] = useState(0)
   return (
     <section>
-      <PatientAlerts />
+      <PatientAlerts key={alertsKey} />
       <PatientContacts />
-      <PatientReadings />
+      <PatientReadings onAlertsChanged={() => setAlertsKey((k) => k + 1)} />
     </section>
   )
 }
@@ -75,7 +77,7 @@ function formatLatest(r: Reading) {
     : v(r.value_primary)
 }
 
-function PatientReadings() {
+function PatientReadings({ onAlertsChanged }: { onAlertsChanged: () => void }) {
   const [patient, setPatient] = useState<AccessiblePatient | null>(null)
   const [readings, setReadings] = useState<Reading[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -94,7 +96,8 @@ function PatientReadings() {
   }, [])
 
   // İ-5: hızlı girişten sonra kartlar ve grafik yenilenir.
-  function reload() {
+  function reload(alertsChanged: boolean) {
+    if (alertsChanged) onAlertsChanged()
     if (!patient) return
     apiGet<Reading[]>(`/patients/${patient.patient_id}/readings?days=7`)
       .then(setReadings)

@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { ApiError, apiPost, type AlertBrief, type ReadingCreated, type ReadingType } from '../api/client'
+import { ALERTS_CHANGED_EVENT, ApiError, apiPost, type AlertBrief, type ReadingCreated, type ReadingType } from '../api/client'
 import { SEVERITY_LABEL } from '../api/alertLabels'
 import { READING_LABELS } from '../api/readingTypes'
 import './QuickReadingEntry.css'
@@ -39,7 +39,7 @@ const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toLocaleString('
 
 export default function QuickReadingEntry({
   patientId, type, onSaved,
-}: { patientId: number; type: ReadingType; onSaved: () => void }) {
+}: { patientId: number; type: ReadingType; onSaved: (alertsChanged: boolean) => void }) {
   const [primary, setPrimary] = useState('')
   const [secondary, setSecondary] = useState('')
   const [pulse, setPulse] = useState('')
@@ -100,7 +100,10 @@ export default function QuickReadingEntry({
       next.alerts.sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity])
       setResult(next)
       setPrimary(''); setSecondary(''); setPulse(''); setTag('')
-      onSaved()
+      const alertsChanged = next.alerts.length > 0
+      // Menü rozeti (AlertBadge) ve Uyarılar sayfası bu olayı dinler; panel de açık uyarıları yeniler.
+      if (alertsChanged) window.dispatchEvent(new Event(ALERTS_CHANGED_EVENT))
+      onSaved(alertsChanged)
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Ölçüm kaydedilemedi.')
     } finally {
