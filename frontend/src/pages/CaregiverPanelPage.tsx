@@ -41,12 +41,12 @@ export default function CaregiverPanelPage() {
             </ul>
             <div className="card-actions">
               {(p.can_view_readings || p.can_enter_readings) && (
-                <Link className="btn btn-primary btn-small" to="/olcumler">
+                <Link className="btn btn-primary btn-small" to={`/olcumler?hasta=${p.patient_id}`}>
                   Ölçümler{p.can_enter_readings ? ' ve ölçüm girişi' : ''}
                 </Link>
               )}
               {p.can_view_labs && (
-                <Link className="btn btn-light btn-small" to="/laboratuvar">
+                <Link className="btn btn-light btn-small" to={`/laboratuvar?hasta=${p.patient_id}`}>
                   Laboratuvar
                 </Link>
               )}
