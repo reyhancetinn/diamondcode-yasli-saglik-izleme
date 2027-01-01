@@ -326,26 +326,75 @@ def revoke_caregiver(
     db.commit()
     return _load_assignment(db, assignment_id)
 
-
 # ----------------------------------------------------------------- bakıcı uç noktası
-@router.get("/caregiver/patients", response_model=list[CaregiverPatient])
+class PanelDoctor(BaseModel):
+    name: str
+    specialty: str | None
+
+
+class PanelSummary(BaseModel):
+    open_count: int
+    urgent_count: int
+    doctors: list[PanelDoctor]
+    patient_phone: str | None
+
+
+class PanelPatient(CaregiverPatient):
+    summary: PanelSummary | None = None
+
+
+@router.get("/caregiver/patients", response_model=list[PanelPatient], response_model_exclude_none=True)
 def list_caregiver_patients(
+    panel: bool = False,
     user: CurrentUser = Depends(require_role(Role.BAKICI)),
     db: Session = Depends(get_db),
 ):
-    """Bakıcının baktığı (ACTIVE) hastalar ve her biri için sahip olduğu izinler."""
+    """Varsayılan liste değişmez. Panel özeti yalnızca uyarı izni verilen kartlara eklenir."""
     rows = db.execute(
         text(
             f"""
             SELECT pa.assignment_id, pa.patient_id, hu.full_name AS patient_name, pa.start_date,
-                   {", ".join("pa." + p for p in CAREGIVER_PERMISSIONS)}
+                   {", ".join("pa." + p for p in CAREGIVER_PERMISSIONS)},
+                   CASE WHEN :panel AND pa.can_receive_alerts THEN
+                       (SELECT COUNT(*) FROM Alerts a
+                        WHERE a.patient_id = pa.patient_id AND a.status <> 'RESOLVED')
+                   END AS open_count,
+                   CASE WHEN :panel AND pa.can_receive_alerts THEN
+                       (SELECT COUNT(*) FROM Alerts a
+                        WHERE a.patient_id = pa.patient_id AND a.status <> 'RESOLVED'
+                          AND a.severity = 'URGENT')
+                   END AS urgent_count,
+                   CASE WHEN :panel AND pa.can_receive_alerts THEN hu.phone END AS patient_phone,
+                   du.full_name AS doctor_name, d.specialty
             FROM PatientAssignments pa
             JOIN Patients p ON p.patient_id = pa.patient_id
             JOIN Users hu ON hu.user_id = p.user_id
+            LEFT JOIN PatientAssignments da ON :panel AND pa.can_receive_alerts
+                AND da.patient_id = pa.patient_id AND da.assignment_type = 'DOCTOR'
+                AND da.status = 'ACTIVE'
+            LEFT JOIN Users du ON du.user_id = da.assignee_user_id AND du.is_active = 1
+                AND du.role_id = (SELECT role_id FROM Roles WHERE role_name = 'DOKTOR')
+            LEFT JOIN Doctors d ON d.user_id = du.user_id
             WHERE pa.assignee_user_id = :uid AND pa.assignment_type = 'CAREGIVER' AND pa.status = 'ACTIVE'
-            ORDER BY hu.full_name, pa.assignment_id
+            ORDER BY hu.full_name, pa.assignment_id, da.start_date DESC, da.assignment_id DESC
             """
         ),
-        {"uid": user.user_id},
+        {"uid": user.user_id, "panel": panel},
     ).mappings().all()
-    return [CaregiverPatient(**r) for r in rows]
+
+    # Eski kayıtlarda birden çok aktif doktor olabilir. Hasta kartını çoğaltma.
+    cards: dict[int, PanelPatient] = {}
+    for row in rows:
+        key = row["assignment_id"]
+        if key not in cards:
+            card = PanelPatient(**row)
+            if panel and card.can_receive_alerts:
+                card.summary = PanelSummary(
+                    open_count=row["open_count"], urgent_count=row["urgent_count"], doctors=[],
+                    patient_phone=row["patient_phone"] if row["open_count"] else None,
+                )
+            cards[key] = card
+        summary = cards[key].summary
+        if summary is not None and row["doctor_name"]:
+            summary.doctors.append(PanelDoctor(name=row["doctor_name"], specialty=row["specialty"]))
+    return list(cards.values())
