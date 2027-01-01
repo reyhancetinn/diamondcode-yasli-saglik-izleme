@@ -14,6 +14,7 @@ import HomePage from './pages/HomePage'
 import KvkkPage from './pages/KvkkPage'
 import LabsPage from './pages/LabsPage'
 import LoginPage from './pages/LoginPage'
+import PatientFilePage from './pages/PatientFilePage'
 import ProfilePage from './pages/ProfilePage'
 import ReadingsPage from './pages/ReadingsPage'
 import RegisterPage from './pages/RegisterPage'
@@ -138,6 +139,14 @@ export default function App() {
               element={
                 <ProtectedRoute roles={['HASTA']}>
                   <CaregiversPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/hasta/:id"
+              element={
+                <ProtectedRoute roles={['DOKTOR']}>
+                  <PatientFilePage />
                 </ProtectedRoute>
               }
             />

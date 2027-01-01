@@ -71,7 +71,9 @@ function LabTrend({ rows }: { rows: LabResult[] }) {
   )
 }
 
-export default function LabsPage() {
+// Proje 3 (D1): hasta dosyasında sekme olarak açılırken `patientId` verilir;
+// o zaman başlık ve hasta seçimi gizlenir, yalnızca o hasta gösterilir.
+export default function LabsPage({ patientId: fixedPatientId }: { patientId?: number } = {}) {
   const { user } = useAuth()
   const [patients, setPatients] = useState<AccessiblePatient[] | null>(null)
   const [patientId, setPatientId] = useState<number | null>(null)
@@ -102,7 +104,7 @@ export default function LabsPage() {
         const list = all.filter((p) => p.can_view_labs)
         setPatients(list)
         // Doktor panelinden gelindiyse (?hasta=ID) o hasta seçili açılır (G2).
-        const wanted = Number(new URLSearchParams(window.location.search).get('hasta'))
+        const wanted = fixedPatientId ?? Number(new URLSearchParams(window.location.search).get('hasta'))
         const preselect = list.find((p) => p.patient_id === wanted) ?? list[0]
         if (preselect) setPatientId(preselect.patient_id)
       })
@@ -110,7 +112,7 @@ export default function LabsPage() {
     apiGet<SupportedTest[]>('/labs/tests')
       .then(setTests)
       .catch(() => setTests([]))
-  }, [])
+  }, [fixedPatientId])
 
   const loadLabs = useCallback(() => {
     if (patientId == null) return
@@ -208,9 +210,9 @@ export default function LabsPage() {
 
   return (
     <section>
-      <h1>Laboratuvar sonuçları</h1>
+      {!fixedPatientId && <h1>Laboratuvar sonuçları</h1>}
 
-      {patients && patients.length > 1 && (
+      {!fixedPatientId && patients && patients.length > 1 && (
         <p>
           <label>
             Hasta:{' '}

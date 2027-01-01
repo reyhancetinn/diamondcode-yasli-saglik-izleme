@@ -346,3 +346,19 @@ form.form-card .radio-group > label:not(.radio):not(.checkbox) { flex: 1 1 10rem
 .unwell-flag { background: #fde2e1; color: #8a1c14; font-weight: 700; border-radius: 6px; padding: 0.3rem 0.6rem; display: inline-block; }
 .btn-call112 { background: #c0392b; color: #fff; border-color: #c0392b; }
 .btn-call112:hover { background: #a93226; }
+
+/* ---- Proje 3: hasta dosyası ve panel kartları (D1, D2, D6) ---- */
+.last-values { list-style: none; padding: 0; margin: .5rem 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: .35rem; }
+.last-values li { background: #f4f7f9; border-radius: 6px; padding: .35rem .5rem; line-height: 1.25; }
+.last-values .lv-label { display: block; font-size: .8rem; color: #5b6770; }
+.last-values .lv-unit { font-size: .8rem; color: #5b6770; }
+.last-values li.lv-flag { background: #fdecec; border-left: 3px solid #c62828; }
+.lv-mark { color: #c62828; font-weight: 700; }
+.plain-list { list-style: none; padding: 0; margin: .25rem 0 .75rem; }
+.plain-list li { padding: .3rem 0; border-bottom: 1px solid #eef1f3; }
+.plain-list li.lv-flag { color: #8e1c1c; }
+.file-tabs { flex-wrap: wrap; margin: 1rem 0; }
+.file-tabs .nav-badge { margin-left: .35rem; }
+.file-summary { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 1rem; }
+.link-button { background: none; border: 0; padding: 0; cursor: pointer; font: inherit; text-align: left; }
+.data-table tr.row-out td { background: #fdf3f3; }

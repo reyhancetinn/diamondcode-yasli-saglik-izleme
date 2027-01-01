@@ -26,11 +26,12 @@ type Tab = 'action' | 'open' | 'closed'
 const POLL_MS = 30_000
 const ACTIONS = Object.keys(RESOLUTION_LABEL) as ResolutionAction[]
 
-export default function AlertsPage() {
+// Proje 3 (D1): hasta dosyasında sekme olarak `patientId` ile açılır; başlık gizlenir.
+export default function AlertsPage({ patientId: fixedPatientId }: { patientId?: number } = {}) {
   const { user } = useAuth()
   const isDoctor = user?.role === 'DOKTOR'
   const [params] = useSearchParams()
-  const patientFilter = Number(params.get('hasta')) || null
+  const patientFilter = fixedPatientId ?? (Number(params.get('hasta')) || null)
 
   const [alerts, setAlerts] = useState<AlertDetail[] | null>(null)
   const [tab, setTab] = useState<Tab>(isDoctor ? 'action' : 'open')
@@ -151,13 +152,13 @@ export default function AlertsPage() {
 
   return (
     <section>
-      <h1>{isDoctor ? 'Uyarılar' : 'Uyarılarım'}</h1>
-      <p className="muted">
+      {!fixedPatientId && <h1>{isDoctor ? 'Uyarılar' : 'Uyarılarım'}</h1>}
+      {!fixedPatientId && <p className="muted">
         {isDoctor
           ? 'Atandığınız hastaların uyarıları. “Ele al”a basın, ne yaptığınızı seçip kısa bir notla kapatın.'
           : 'Ölçümlere göre oluşan uyarılar. Her uyarı doktorunuza da iletilir.'}
-      </p>
-      {patientFilter && (
+      </p>}
+      {patientFilter && !fixedPatientId && (
         <p className="hint">
           Yalnızca <strong>{patientName ?? 'seçilen hasta'}</strong> gösteriliyor.
         </p>

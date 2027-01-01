@@ -1,15 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ApiError, apiGet, type DoctorDashboardData } from '../api/client'
-import { formatTime } from '../api/alertLabels'
-import { READING_LABELS } from '../api/readingTypes'
+import { num, refText } from '../api/labFormat'
+import { LastValues } from '../components/LastValues'
 
 // G2: Doktor paneli (FR-41, FR-42). Yalnızca doktora atanmış hastalar listelenir.
-// Hastanın ölçümleri ve laboratuvar sonuçları ilgili sayfalarda o hasta seçili açılır.
-
-function value(n: number) {
-  return Number.isInteger(n) ? String(n) : n.toFixed(1)
-}
+// Proje 3: hasta kartında her türün son değeri (D2), yorum bekleyen tahliller (D6);
+// karta tıklayınca hasta dosyası açılır (D1).
 
 export default function DoctorDashboard() {
   const [data, setData] = useState<DoctorDashboardData | null>(null)
@@ -42,6 +39,10 @@ export default function DoctorDashboard() {
           <strong className="stat-value">{t.awaiting_review}</strong>
           {t.under_review > 0 && <span className="hint">{t.under_review} incelemede</span>}
         </Link>
+        <a href="#yorum-bekleyen" className={`stat-card stat-button ${t.labs_awaiting_comment > 0 ? 'stat-warn' : ''}`}>
+          <span className="stat-label">Yorum bekleyen tahlil</span>
+          <strong className="stat-value">{t.labs_awaiting_comment}</strong>
+        </a>
         <Link to="/kurallar" className="stat-card stat-button">
           <span className="stat-label">Aktif kural</span>
           <strong className="stat-value">{t.active_rules}</strong>
@@ -55,7 +56,7 @@ export default function DoctorDashboard() {
       <div className="card-grid">
         {data.patients.map((p) => (
           <article key={p.patient_id} className={`card ${p.urgent_alerts > 0 ? 'card-urgent' : p.open_alerts > 0 ? 'card-warn' : ''}`}>
-            <h3>{p.full_name}</h3>
+            <h3><Link to={`/hasta/${p.patient_id}`}>{p.full_name}</Link></h3>
             <p className="muted">{p.age} yaş · {new Date(p.assigned_since + 'T00:00:00').toLocaleDateString('tr-TR')} tarihinden beri</p>
             <p>
               {p.open_alerts === 0 ? (
@@ -65,33 +66,43 @@ export default function DoctorDashboard() {
                   {p.open_alerts} açık uyarı{p.urgent_alerts > 0 ? ` · ${p.urgent_alerts} acil` : ''}
                 </span>
               )}
-              {p.awaiting_review > 0 && <span className="badge badge-status"> {p.awaiting_review} inceleme bekliyor</span>}
+              {p.awaiting_review > 0 && <span className="badge badge-status"> {p.awaiting_review} ele alınmayı bekliyor</span>}
+              {p.labs_awaiting_comment > 0 && <span className="badge badge-status"> {p.labs_awaiting_comment} tahlil yorum bekliyor</span>}
             </p>
-            <p>
-              Son ölçüm:{' '}
-              {p.last_reading ? (
-                <>
-                  <strong>
-                    {READING_LABELS[p.last_reading.reading_type]}{' '}
-                    {value(p.last_reading.value_primary)}
-                    {p.last_reading.value_secondary !== null && ` / ${value(p.last_reading.value_secondary)}`}{' '}
-                    {p.last_reading.unit}
-                  </strong>
-                  <br />
-                  <span className="hint">{formatTime(p.last_reading.measured_at)}</span>
-                </>
-              ) : (
-                <span className="muted">yok</span>
-              )}
-            </p>
+            <LastValues values={p.last_values} />
             <div className="card-actions">
-              <Link className="btn btn-primary btn-small" to={`/olcumler?hasta=${p.patient_id}`}>Ölçümler</Link>
-              <Link className="btn btn-light btn-small" to={`/laboratuvar?hasta=${p.patient_id}`}>Laboratuvar</Link>
-              {p.open_alerts > 0 && <Link className="btn btn-light btn-small" to={`/uyarilar?hasta=${p.patient_id}`}>Uyarılar</Link>}
+              <Link className="btn btn-primary btn-small" to={`/hasta/${p.patient_id}`}>Hasta dosyası</Link>
+              {p.open_alerts > 0 && <Link className="btn btn-light btn-small" to={`/hasta/${p.patient_id}?sekme=uyarilar`}>Uyarılar</Link>}
             </div>
           </article>
         ))}
       </div>
+
+      <h2 id="yorum-bekleyen">Yorum bekleyen tahliller ({t.labs_awaiting_comment})</h2>
+      {data.pending_labs.length === 0 ? (
+        <p className="alert alert-ok">Yorum bekleyen tahlil yok.</p>
+      ) : (
+        <table className="data-table">
+          <thead>
+            <tr><th>Hasta</th><th>Tahlil</th><th>Sonuç</th><th>Referans</th><th>Tarih</th><th></th></tr>
+          </thead>
+          <tbody>
+            {data.pending_labs.map((l) => (
+              <tr key={l.lab_id} className={l.out_of_range ? 'row-out' : ''}>
+                <td>{l.patient_name}</td>
+                <td>{l.test_name}</td>
+                <td><strong>{num(l.result_value)}</strong> {l.unit}{l.out_of_range && <span className="badge badge-error"> referans dışı</span>}</td>
+                <td>{refText(l)}</td>
+                <td>{new Date(l.collected_at + 'T00:00:00').toLocaleDateString('tr-TR')}</td>
+                <td><Link className="btn btn-light btn-small" to={`/hasta/${l.patient_id}?sekme=tahliller`}>Yorum yaz</Link></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {t.labs_awaiting_comment > data.pending_labs.length && (
+        <p className="hint">En yeni {data.pending_labs.length} tahlil gösteriliyor; tümü hasta dosyalarında.</p>
+      )}
     </section>
   )
 }
