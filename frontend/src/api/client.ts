@@ -323,12 +323,23 @@ export type RuleCreate = {
   patient_id?: number | null
 }
 
-// ---------------------------------------------------------------- Uyarı Merkezi (D3/D4 · DC-13)
+// ---------------------------------------------------------------- Uyarı Merkezi (D3/D4 · DC-13; Proje 3)
+export type ResolutionAction =
+  | 'PATIENT_CALLED'
+  | 'MEDICATION_ADJUSTED'
+  | 'APPOINTMENT_GIVEN'
+  | 'REFERRED_EMERGENCY'
+  | 'FALSE_ALARM'
+  | 'OTHER'
+
+export type AlertSeenBy = { user_id: number; full_name: string; role: Role; seen_at: string }
+
 export type AlertDetail = AlertItem & {
   patient_id: number
   patient_name: string
   rule_id: number
-  rule_name: string
+  /** Yalnızca doktora dolu gelir; hasta ve bakıcıya teknik kural adı gösterilmez. */
+  rule_name: string | null
   reading_type: ReadingType
   occurrence_count: number
   generated_at: string
@@ -339,10 +350,23 @@ export type AlertDetail = AlertItem & {
   reviewed_by_name: string | null
   reviewed_at: string | null
   review_note: string | null
+  resolution_action: ResolutionAction | null
+  /** "Gördüm" kişiye göre tutulur (Proje 3, B3) */
+  seen_by_me: boolean
+  seen_by: AlertSeenBy[]
+  /** Doktor henüz ele almadı */
+  waiting_doctor: boolean
   can_acknowledge: boolean
+  can_take: boolean
   can_review: boolean
   can_resolve: boolean
 }
+
+/** GET /api/alerts/summary: menü rozeti (D5) */
+export type AlertSummary = { open: number; urgent: number; unseen: number; needs_action: number; badge: number }
+
+/** Uyarı listesi değiştiğinde (Gördüm / Ele al / Kapat) rozetin hemen yenilenmesi için yayınlanır. */
+export const ALERTS_CHANGED_EVENT = 'dc-alerts-changed'
 
 // ---------------------------------------------------------------- doktor ataması (B2 · DC-14)
 export type DoctorAssignment = {

@@ -38,7 +38,7 @@ export default function DoctorDashboard() {
           {t.urgent_alerts > 0 && <span className="hint">{t.urgent_alerts} acil</span>}
         </Link>
         <Link to="/uyarilar" className={`stat-card stat-button ${t.awaiting_review > 0 ? 'stat-warn' : ''}`}>
-          <span className="stat-label">İncelemenizi bekleyen</span>
+          <span className="stat-label">Ele almanızı bekleyen</span>
           <strong className="stat-value">{t.awaiting_review}</strong>
           {t.under_review > 0 && <span className="hint">{t.under_review} incelemede</span>}
         </Link>
@@ -87,7 +87,7 @@ export default function DoctorDashboard() {
             <div className="card-actions">
               <Link className="btn btn-primary btn-small" to={`/olcumler?hasta=${p.patient_id}`}>Ölçümler</Link>
               <Link className="btn btn-light btn-small" to={`/laboratuvar?hasta=${p.patient_id}`}>Laboratuvar</Link>
-              {p.open_alerts > 0 && <Link className="btn btn-light btn-small" to="/uyarilar">Uyarılar</Link>}
+              {p.open_alerts > 0 && <Link className="btn btn-light btn-small" to={`/uyarilar?hasta=${p.patient_id}`}>Uyarılar</Link>}
             </div>
           </article>
         ))}

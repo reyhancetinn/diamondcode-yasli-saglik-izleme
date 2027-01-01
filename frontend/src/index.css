@@ -321,3 +321,24 @@ form.form-card .radio-group > label:not(.radio):not(.checkbox) { flex: 1 1 10rem
 .kvkk-text li { margin: 0.3rem 0; }
 .kvkk-text p { margin: 0.5rem 0; line-height: 1.6; }
 .kvkk-page { max-width: 820px; }
+
+/* ---- Proje 3: uyarı akışı (B3/D3) ve menü rozeti (D5) ---- */
+.nav-badge {
+  display: inline-block; min-width: 1.5rem; padding: 0.05rem 0.45rem; margin-left: 0.25rem;
+  border-radius: 999px; background: #ffd166; color: #17222b; font-size: 0.85rem; font-weight: 700;
+  text-align: center; line-height: 1.4;
+}
+.nav-badge-urgent { background: #c0392b; color: #fff; }
+.alert-state { font-weight: 600; }
+.alert-state-waiting { background: #fff0cc; color: #6b4300; }
+.alert-state-review { background: #e0ecff; color: #0b3d5c; }
+.alert-state-done { background: #d8f3dc; color: #0b5d1e; }
+.seen-list { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.35rem 0 0; padding: 0; list-style: none; }
+.seen-list li { background: #e3e9ee; border-radius: 6px; padding: 0.1rem 0.5rem; font-size: 0.85rem; }
+.seen-me { color: #0b5d1e; font-weight: 600; }
+.action-choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 0.4rem; margin: 0.3rem 0 0.6rem; border: 0; padding: 0; }
+.action-choices legend { font-weight: 600; margin-bottom: 0.3rem; }
+.action-choices label { display: flex; align-items: center; gap: 0.5rem; border: 2px solid #c9d2da; border-radius: 8px; padding: 0.55rem 0.7rem; cursor: pointer; font-weight: 500; }
+.action-choices label:has(input:checked) { border-color: #0b3d5c; background: #e0ecff; }
+.action-choices input { width: 1.2rem; height: 1.2rem; }
+.refresh-note { font-size: 0.8rem; color: #555; margin-left: auto; align-self: center; }
