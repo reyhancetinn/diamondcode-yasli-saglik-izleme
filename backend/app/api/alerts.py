@@ -2,7 +2,9 @@
 
 GET  /api/alerts                          -> kullanıcının görebildiği uyarılar
 GET  /api/alerts/summary                  -> menü rozeti için sayılar (30 sn'de bir sorulur)
-POST /api/alerts/{alert_id}/acknowledge   -> "Gördüm" (kişiye göre kaydedilir)
+POST /api/alerts/seen                     -> ekranda açılan uyarılar "görüldü" olarak kaydedilir (otomatik)
+POST /api/alerts/{alert_id}/unwell        -> hasta/yakın "Kendimi kötü hissediyorum" -> uyarı ACİL olur
+POST /api/alerts/{alert_id}/acknowledge   -> tek bir uyarı için "gördü" kaydı (eski ekranlar için)
 POST /api/alerts/{alert_id}/take          -> doktor "Ele al" (NOTIFIED/ACKNOWLEDGED -> UNDER_REVIEW)
 POST /api/alerts/{alert_id}/review        -> /take ile aynı (eski ekranlar için)
 POST /api/alerts/{alert_id}/resolve       -> doktor kapatır (UNDER_REVIEW -> RESOLVED; aksiyon + not)
@@ -11,9 +13,13 @@ Kurallar (SRS FR-31-FR-34, BR-19; Diamond Code notları; Proje 3 hoca geri bildi
 - Uyarıyı kural motoru üretir ve durumunu sistem NOTIFIED yapar (DC-08).
 - Durum sırası NEW -> NOTIFIED -> ACKNOWLEDGED -> UNDER_REVIEW -> RESOLVED veritabanında
   aynen korunur; aşama atlanamaz (ör. NOTIFIED -> RESOLVED reddedilir, 409).
-- "Gördüm" KİŞİYE GÖRE tutulur (AlertSeen). Hasta veya bakıcının "Gördüm"ü uyarının
-  durumunu değiştirmez: uyarı doktorun listesinde "işlem bekliyor" olarak kalır.
-  ACKNOWLEDGED artık "atanmış doktor gördü" demektir.
+- "Gördü" bilgisi KİŞİYE GÖRE tutulur (AlertSeen) ve düğmeye basılmadan, uyarı ekranda
+  açılınca kaydedilir (hoca geri bildirimi: kötü durumdaki hasta "Gördüm"e basmamalı).
+  Hasta veya bakıcının görmesi uyarının durumunu değiştirmez: uyarı doktorun listesinde
+  "işlem bekliyor" olarak kalır. ACKNOWLEDGED "atanmış doktor gördü" demektir.
+- "Kendimi kötü hissediyorum": hasta veya uyarı izni olan yakın bildirir; uyarı ACİL (URGENT)
+  olur, escalation_level artar, doktorun listesinde en üste çıkar.
+- Aranacak numaralar: yakın ve doktor hastanın telefonunu, hasta ve yakın acil durum kişisini görür.
 - Doktorun akışı: "Ele al" -> aksiyon seç + not yaz -> "Kapat". "Ele al" doktor henüz
   görmediyse ACKNOWLEDGED adımını da kaydeder (iki geçiş, iki denetim kaydı).
 - Kim görür / "Gördüm" der: hastanın kendisi, uyarı alma izni (can_receive_alerts)
@@ -108,6 +114,13 @@ class AlertOut(BaseModel):
     seen_by: list[SeenOut]
     # Doktor henüz ele almadı mı? (hasta/bakıcı ekranında "Doktorunuz henüz bakmadı")
     waiting_doctor: bool
+    # "Kendimi kötü hissediyorum" bildirimi (en son ne zaman)
+    unwell_reported_at: datetime | None
+    # Aranacak numaralar (ekrandaki "ara" düğmeleri için)
+    patient_phone: str | None             # yakın ve doktor görür
+    emergency_contact_name: str | None    # hasta ve yakın görür
+    emergency_contact_phone: str | None
+    can_report_unwell: bool
     # Bu kullanıcı bu uyarıda hangi işlemleri yapabilir? (ekran butonları için)
     can_acknowledge: bool
     can_take: bool
@@ -131,7 +144,11 @@ _SELECT = """
            a.generated_at, a.last_occurrence_at, a.notified_at,
            a.acknowledged_by_user_id, au.full_name AS acknowledged_by_name, a.acknowledged_at,
            a.reviewed_by_user_id, ru.full_name AS reviewed_by_name, a.reviewed_at,
-           a.review_note, a.resolution_action, a.evidence_reading_ids
+           a.review_note, a.resolution_action, a.evidence_reading_ids,
+           pu.phone AS patient_phone, p.emergency_contact_name, p.emergency_contact_phone,
+           (SELECT MAX(l.occurred_at) FROM AuditLogs l
+             WHERE l.entity_type = 'Alerts' AND l.entity_id = a.alert_id
+               AND l.action_type = 'ALERT_PATIENT_UNWELL') AS unwell_reported_at
     FROM Alerts a
     JOIN Patients p   ON p.patient_id = a.patient_id
     JOIN Users pu     ON pu.user_id = p.user_id
@@ -202,7 +219,7 @@ def _seen_map(db: Session, alert_ids: list[int]) -> dict[int, list[dict]]:
     return out
 
 
-def _to_out(row, is_doctor: bool, user_id: int, seen: list[dict]) -> AlertOut:
+def _to_out(row, is_doctor: bool, user_id: int, seen: list[dict], is_self: bool = False) -> AlertOut:
     data = dict(row)
     ev = data.get("evidence_reading_ids")
     if isinstance(ev, (str, bytes)):
@@ -214,6 +231,11 @@ def _to_out(row, is_doctor: bool, user_id: int, seen: list[dict]) -> AlertOut:
     data["seen_by"] = seen
     data["seen_by_me"] = seen_by_me
     data["waiting_doctor"] = st in WAITING_DOCTOR
+    if is_self:
+        data["patient_phone"] = None  # hastanın kendi numarası gösterilmez
+    if is_doctor:
+        data["emergency_contact_name"] = data["emergency_contact_phone"] = None
+    data["can_report_unwell"] = (not is_doctor) and st in ("NOTIFIED", "ACKNOWLEDGED", "UNDER_REVIEW")
     # Doktor "Gördüm" yerine doğrudan "Ele al" der; diğerleri bir kez "Gördüm" der.
     data["can_acknowledge"] = (not is_doctor) and st in ("NOTIFIED", "ACKNOWLEDGED", "UNDER_REVIEW") and not seen_by_me
     data["can_take"] = is_doctor and st in WAITING_DOCTOR
@@ -224,7 +246,15 @@ def _to_out(row, is_doctor: bool, user_id: int, seen: list[dict]) -> AlertOut:
 
 def _out_one(db: Session, alert_id: int, user_id: int, is_doctor: bool) -> AlertOut:
     row = db.execute(text(_SELECT + " WHERE a.alert_id = :id"), {"id": alert_id}).mappings().first()
-    return _to_out(row, is_doctor, user_id, _seen_map(db, [alert_id]).get(alert_id, []))
+    is_self = _is_self(db, user_id, row["patient_id"])
+    return _to_out(row, is_doctor, user_id, _seen_map(db, [alert_id]).get(alert_id, []), is_self)
+
+
+def _is_self(db: Session, user_id: int, patient_id: int) -> bool:
+    return db.execute(
+        text("SELECT 1 FROM Patients WHERE patient_id = :pid AND user_id = :uid"),
+        {"pid": patient_id, "uid": user_id},
+    ).first() is not None
 
 
 def _ip(request: Request) -> str | None:
@@ -326,8 +356,10 @@ def list_alerts(
 
     doctor_of = _doctor_patients(db, user)
     seen = _seen_map(db, [r["alert_id"] for r in rows])
+    own = db.execute(text("SELECT patient_id FROM Patients WHERE user_id = :uid"), {"uid": user.user_id}).scalar()
     return [
-        _to_out(r, r["patient_id"] in doctor_of, user.user_id, seen.get(r["alert_id"], []))
+        _to_out(r, r["patient_id"] in doctor_of, user.user_id, seen.get(r["alert_id"], []),
+                is_self=r["patient_id"] == own)
         for r in rows
     ]
 
@@ -362,6 +394,70 @@ def alert_summary(
         open=int(row["open_count"]), urgent=int(row["urgent"]), unseen=int(row["unseen"]),
         needs_action=needs_action, badge=needs_action,
     )
+
+
+class SeenRequest(BaseModel):
+    alert_ids: list[int] = Field(min_length=1, max_length=200)
+
+
+class SeenResult(BaseModel):
+    recorded: int
+
+
+@router.post("/seen", response_model=SeenResult)
+def mark_seen(
+    body: SeenRequest,
+    user: CurrentUser = Depends(require_role(*ALL_ROLES)),
+    db: Session = Depends(get_db),
+):
+    """Ekranda açılan uyarıları "görüldü" olarak kaydeder; kimse düğmeye basmaz.
+
+    Yalnızca kullanıcının görebildiği, bildirilmiş ve kapatılmamış uyarılar kaydedilir;
+    diğer kimlikler sessizce atlanır. Uyarının durumu değişmez (doktor "Ele al" der).
+    """
+    rows = db.execute(
+        text(
+            "SELECT a.alert_id, a.patient_id FROM Alerts a JOIN Patients p ON p.patient_id = a.patient_id "
+            "WHERE a.alert_id IN :ids AND a.status IN ('NOTIFIED', 'ACKNOWLEDGED', 'UNDER_REVIEW') AND "
+            + _VISIBLE
+        ).bindparams(bindparam("ids", expanding=True)),
+        {"ids": sorted(set(body.alert_ids)), "uid": user.user_id},
+    ).mappings().all()
+    recorded = 0
+    for row in rows:
+        if _mark_seen(db, row["alert_id"], user.user_id):
+            recorded += 1
+            log_action(db, "ALERT_SEEN", "SUCCESS", user_id=user.user_id, patient_id=row["patient_id"],
+                       entity_type="Alerts", entity_id=row["alert_id"], details=f"{user.role} gördü (otomatik)")
+    db.commit()
+    return SeenResult(recorded=recorded)
+
+
+@router.post("/{alert_id}/unwell", response_model=AlertOut)
+def report_unwell(
+    alert_id: int,
+    request: Request,
+    user: CurrentUser = Depends(require_role(Role.HASTA, Role.BAKICI)),
+    db: Session = Depends(get_db),
+):
+    """ "Kendimi kötü hissediyorum": hasta veya uyarı izni olan yakın bildirir.
+
+    Uyarı ACİL (URGENT) olur ve doktorun listesinde en üste çıkar. Durum (kimin elinde
+    olduğu) değişmez; doktor ele almışsa incelemeye devam eder.
+    """
+    alert, is_doctor = _load_for_action(db, request, user, alert_id, doctor_only=False)
+    current = alert["status"]
+    if current not in ("NOTIFIED", "ACKNOWLEDGED", "UNDER_REVIEW"):
+        raise _conflict("açık", current)
+    _mark_seen(db, alert_id, user.user_id)
+    db.execute(
+        text("""UPDATE Alerts SET severity = 'URGENT', escalation_level = escalation_level + 1,
+                last_occurrence_at = UTC_TIMESTAMP() WHERE alert_id = :id"""),
+        {"id": alert_id},
+    )
+    _audit(db, request, user, alert, "ALERT_PATIENT_UNWELL", f"{user.role} kötü hissettiğini bildirdi -> URGENT")
+    db.commit()
+    return _out_one(db, alert_id, user.user_id, is_doctor)
 
 
 @router.post("/{alert_id}/acknowledge", response_model=AlertOut)

@@ -2,8 +2,10 @@
 
 Kapsanan müşteri kararları ve kabul ölçütleri:
 - Sıra NOTIFIED -> ACKNOWLEDGED -> UNDER_REVIEW -> RESOLVED; aşama atlanamaz.
-- "Gördüm" kişiye göre tutulur: hasta/bakıcı "Gördüm" dese de uyarı doktorun
-  listesinde "işlem bekliyor" kalır (hoca geri bildirimi, Proje 3).
+- "Gördü" bilgisi kişiye göre tutulur ve ekranda açılınca otomatik kaydedilir (düğme yok);
+  hasta/bakıcı görse de uyarı doktorun listesinde "işlem bekliyor" kalır (hoca geri bildirimi).
+- "Kendimi kötü hissediyorum": uyarı ACİL olur, doktorun listesinde en üste çıkar.
+- Aranacak numaralar rolüne göre gösterilir (hasta telefonu, acil durum kişisi).
 - Doktor için tek akış: "Ele al" -> aksiyon + not -> "Kapat". Ele almak için
   başkasının "Gördüm" demesi gerekmez.
 - Ele alma / kapatma yalnızca atanmış doktor; bakıcı 403 alır. Kapatırken aksiyon ve not zorunlu.
@@ -183,6 +185,64 @@ def test_resolved_alert_cannot_be_acknowledged(client, h, alert_id):
     post(client, h["doktor"], alert_id, "take")
     post(client, h["doktor"], alert_id, "resolve", **CLOSE)
     assert post(client, h["hasta"], alert_id, "acknowledge").status_code == 409
+
+
+# ================================================================ otomatik "gördü" kaydı
+def test_opening_alerts_records_seen_automatically(client, db, h, alert_id):
+    r = client.post("/api/alerts/seen", json={"alert_ids": [alert_id]}, headers=h["hasta"])
+    assert r.status_code == 200 and r.json()["recorded"] == 1
+    # İkinci kez açmak yeni kayıt oluşturmaz; durum değişmez
+    assert client.post("/api/alerts/seen", json={"alert_ids": [alert_id]}, headers=h["hasta"]).json()["recorded"] == 0
+    assert status_of(db, alert_id) == "NOTIFIED"
+    assert get_alert(client, h["hasta"], alert_id)["seen_by_me"] is True
+    assert [s["role"] for s in get_alert(client, h["doktor"], alert_id)["seen_by"]] == ["HASTA"]
+
+
+def test_seen_ignores_alerts_user_cannot_see(client, db, h, alert_id):
+    r = client.post("/api/alerts/seen", json={"alert_ids": [alert_id, 999999]}, headers=h["doktor2"])
+    assert r.status_code == 200 and r.json()["recorded"] == 0
+    assert get_alert(client, h["doktor"], alert_id)["seen_by"] == []
+
+
+def test_seen_requires_ids(client, h):
+    assert client.post("/api/alerts/seen", json={"alert_ids": []}, headers=h["hasta"]).status_code == 422
+
+
+# ================================================================ "Kendimi kötü hissediyorum"
+@pytest.mark.parametrize("who", ["hasta", "bakici"])
+def test_unwell_report_makes_alert_urgent(client, db, h, alert_id, who):
+    a = get_alert(client, h[who], alert_id)
+    assert a["can_report_unwell"] is True and a["unwell_reported_at"] is None
+    r = post(client, h[who], alert_id, "unwell")
+    assert r.status_code == 200, r.text
+    assert r.json()["severity"] == "URGENT" and r.json()["unwell_reported_at"] is not None
+    assert status_of(db, alert_id) == "NOTIFIED"  # hâlâ doktoru bekliyor
+    doc = get_alert(client, h["doktor"], alert_id)
+    assert doc["severity"] == "URGENT" and doc["unwell_reported_at"] is not None
+    assert client.get("/api/alerts/summary", headers=h["doktor"]).json()["urgent"] >= 1
+    assert audit_count(db, "ALERT_PATIENT_UNWELL", alert_id) == 1
+
+
+def test_doctor_and_admin_cannot_report_unwell(client, h, alert_id):
+    assert get_alert(client, h["doktor"], alert_id)["can_report_unwell"] is False
+    assert post(client, h["doktor"], alert_id, "unwell").status_code == 403
+    assert post(client, h["yonetici"], alert_id, "unwell").status_code == 403
+
+
+def test_unwell_on_resolved_alert_is_rejected(client, h, alert_id):
+    post(client, h["doktor"], alert_id, "take")
+    post(client, h["doktor"], alert_id, "resolve", **CLOSE)
+    assert post(client, h["hasta"], alert_id, "unwell").status_code == 409
+
+
+def test_phone_numbers_by_role(client, db, h, alert_id):
+    db.execute(text("UPDATE Users SET phone = '05551112233' WHERE user_id = 3"))
+    db.execute(text("UPDATE Patients SET emergency_contact_name = 'Kızı Ayşe', "
+                    "emergency_contact_phone = '05559998877' WHERE patient_id = 1"))
+    pat, care, doc = (get_alert(client, h[w], alert_id) for w in ("hasta", "bakici", "doktor"))
+    assert pat["patient_phone"] is None and pat["emergency_contact_phone"] == "05559998877"
+    assert care["patient_phone"] == "05551112233" and care["emergency_contact_name"] == "Kızı Ayşe"
+    assert doc["patient_phone"] == "05551112233" and doc["emergency_contact_phone"] is None
 
 
 # ================================================================ doktor akışı (D3)
