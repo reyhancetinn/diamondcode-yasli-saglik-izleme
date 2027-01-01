@@ -14,15 +14,15 @@ Yönerge Bölüm 5 ("Test, Hata Takibi ve Müşteri Kabulü") ve rapor bölüm 8
 
 | Kod | Senaryo | Beklenen sonuç | Tür | SRS | Doğrulama | İş / PR | Sonuç |
 |---|---|---|---|---|---|---|---|
-| TC-01 | Geçerli bilgilerle ve KVKK onayıyla hasta kaydı | Hesap **pasif** açılır; KVKK onay zamanı ve denetim kaydı yazılır | ✅ | FR-01 | `test_auth.py::test_register_patient_creates_inactive_account` + tarayıcı | #3 / PR #26, #27 | Başarılı |
-| TC-02 | KVKK onayı verilmeden kayıt | Kayıt reddedilir; "KVKK aydınlatma metnini onaylamanız gerekir" | ⚠️ | FR-01 | `test_auth.py::test_register_without_kvkk_consent_is_rejected` + tarayıcı | #3 / PR #26, #27 | Başarılı |
-| TC-03 | Kayıt ekranında "Yönetici" rolü talep etme | Kayıt reddedilir (yönetici rolü kayıtla alınamaz) | 🔒 ⚠️ | FR-01, BR-26 | `test_auth.py::test_admin_role_cannot_be_requested` | #3 / PR #26 | Başarılı |
-| TC-04 | Ruhsat numarası olmadan doktor kaydı | Kayıt reddedilir | ⚠️ | FR-09 | `test_auth.py::test_doctor_without_license_is_rejected` | #3 / PR #26 | Başarılı |
-| TC-05 | Aynı e-posta veya aynı ruhsat no ile ikinci kayıt | Kayıt reddedilir (409) | ❌ | FR-01, FR-09 | `test_auth.py::test_duplicate_email_is_rejected`, `test_duplicate_license_is_rejected` | #3 / PR #26 | Başarılı |
-| TC-06 | Yönetici onayı bekleyen hesapla giriş | Giriş reddedilir; "Hesabınız yönetici onayı bekliyor" | ❌ | FR-01 | `test_auth.py::test_inactive_account_cannot_login` + tarayıcı | #3 / PR #26, #27 | Başarılı |
-| TC-07 | Aktif hesapla doğru e-posta ve şifreyle giriş | Oturum açılır (hareketsizlik süresi hasta/bakıcı 30 dk, doktor/yönetici 15 dk); role göre menü görünür; giriş denetim kaydına yazılır | ✅ | FR-04, FR-05 | `test_auth.py::test_login_success_returns_token_and_me_works` + tarayıcı | #3, #5 / PR #26, #27 | Başarılı |
-| TC-08 | 5 kez yanlış şifre girilmesi | Hesap 15 dk kilitlenir; kilitliyken doğru şifre de kabul edilmez | ❌ | FR-04 | `test_auth.py::test_five_wrong_passwords_lock_account` | #3 / PR #26 | Başarılı |
-| TC-09 | Süresi dolmuş, sahte imzalı veya bozuk oturum belirteciyle istek | İstek reddedilir (401) | ❌ ⚠️ | FR-05 | `test_deps.py::test_expired_token_returns_401`, `test_security.py::test_token_signed_with_other_secret_is_rejected` | #4 / PR #25 | Başarılı |
+| TC-1 | Geçerli bilgilerle ve KVKK onayıyla hasta kaydı | Hesap **pasif** açılır; KVKK onay zamanı ve denetim kaydı yazılır | ✅ | FR-01 | `test_auth.py::test_register_patient_creates_inactive_account` + tarayıcı | #3 / PR #26, #27 | Başarılı |
+| TC-2 | KVKK onayı verilmeden kayıt | Kayıt reddedilir; "KVKK aydınlatma metnini onaylamanız gerekir" | ⚠️ | FR-01 | `test_auth.py::test_register_without_kvkk_consent_is_rejected` + tarayıcı | #3 / PR #26, #27 | Başarılı |
+| TC-3 | Kayıt ekranında "Yönetici" rolü talep etme | Kayıt reddedilir (yönetici rolü kayıtla alınamaz) | 🔒 ⚠️ | FR-01, BR-26 | `test_auth.py::test_admin_role_cannot_be_requested` | #3 / PR #26 | Başarılı |
+| TC-4 | Ruhsat numarası olmadan doktor kaydı | Kayıt reddedilir | ⚠️ | FR-09 | `test_auth.py::test_doctor_without_license_is_rejected` | #3 / PR #26 | Başarılı |
+| TC-5 | Aynı e-posta veya aynı ruhsat no ile ikinci kayıt | Kayıt reddedilir (409) | ❌ | FR-01, FR-09 | `test_auth.py::test_duplicate_email_is_rejected`, `test_duplicate_license_is_rejected` | #3 / PR #26 | Başarılı |
+| TC-6 | Yönetici onayı bekleyen hesapla giriş | Giriş reddedilir; "Hesabınız yönetici onayı bekliyor" | ❌ | FR-01 | `test_auth.py::test_inactive_account_cannot_login` + tarayıcı | #3 / PR #26, #27 | Başarılı |
+| TC-7 | Aktif hesapla doğru e-posta ve şifreyle giriş | Oturum açılır (hareketsizlik süresi hasta/bakıcı 30 dk, doktor/yönetici 15 dk); role göre menü görünür; giriş denetim kaydına yazılır | ✅ | FR-04, FR-05 | `test_auth.py::test_login_success_returns_token_and_me_works` + tarayıcı | #3, #5 / PR #26, #27 | Başarılı |
+| TC-8 | 5 kez yanlış şifre girilmesi | Hesap 15 dk kilitlenir; kilitliyken doğru şifre de kabul edilmez | ❌ | FR-04 | `test_auth.py::test_five_wrong_passwords_lock_account` | #3 / PR #26 | Başarılı |
+| TC-9 | Süresi dolmuş, sahte imzalı veya bozuk oturum belirteciyle istek | İstek reddedilir (401) | ❌ ⚠️ | FR-05 | `test_deps.py::test_expired_token_returns_401`, `test_security.py::test_token_signed_with_other_secret_is_rejected` | #4 / PR #25 | Başarılı |
 | TC-10 | Bakıcının yalnızca doktora açık bir işlemi denemesi | Erişim engellenir (403); deneme denetim kaydına `ACCESS_DENIED` olarak yazılır | 🔒 | BR-26, BR-31 | `test_deps.py::test_wrong_role_returns_403_and_is_audited` | #4 / PR #25 | Başarılı |
 | TC-11 | Yöneticinin bekleyen hesabı onaylaması | Hesap aktif olur, kullanıcı giriş yapabilir; denetim kaydı yazılır | ✅ | FR-01 | `test_admin_users.py::test_approve_activates_account_and_user_can_login` + tarayıcı | #11 / PR #30 | Başarılı |
 | TC-12 | Yöneticinin kayıt talebini reddetmesi | Hesap pasif kalır, listeden çıkar; girişte "Kayıt talebiniz reddedildi" | ❌ | FR-01 | `test_admin_users.py::test_reject_keeps_account_inactive_and_hides_it` + tarayıcı | #11 / PR #30 | Başarılı |
@@ -121,6 +121,10 @@ Yönerge Bölüm 5 ("Test, Hata Takibi ve Müşteri Kabulü") ve rapor bölüm 8
 | TC-105 | Hasta veya yakının ekranında kural adı ve aranacak numaralar | Teknik kural adı ("TEST - ...") yalnızca doktora gösterilir; yakın ve doktor hastanın telefonunu, hasta ve yakın acil durum kişisini görür | ✅ 🔒 | BR-26 | `test_alerts.py::test_rule_name_shown_only_to_doctor`, `test_phone_numbers_by_role` | Proje 3 (H11) | Başarılı |
 | TC-106 | Menü rozeti: hasta için görmediği, doktor için ele alınmayı bekleyen uyarı sayısı | Hastanın "Gördüm"ü doktorun sayısını azaltmaz; doktor kapatınca sayı düşer; yönetici 403 alır | ✅ 🔒 | FR-33, BR-27 | `test_alerts.py::test_summary_for_patient_counts_unseen`, `test_summary_for_doctor_counts_waiting`, `test_summary_for_unassigned_doctor_is_empty`, `test_admin_cannot_see_alerts` | Proje 3 (D5) | Başarılı |
 | TC-107 | Doktor panelindeki hasta kartından "Uyarılar" | Uyarı Merkezi yalnızca o hastanın uyarılarıyla açılır; liste 30 saniyede bir kendini yeniler | ✅ | FR-41 | `test_alerts.py::test_list_filters_by_patient` + tarayıcıda elle deneme | Proje 3 (D1, D5) | Başarılı |
+| TC-168 | Doktor panelinde hasta kartı | Tek "son ölçüm" yerine ölçülen her türün son değeri görünür (şeker, tansiyon, nabız…); o türde açık uyarı varsa değer kırmızı ve "!" ile işaretlidir; iptal edilmiş ölçüm gösterilmez | ✅ | FR-41, FR-42 | `test_doctor_dashboard.py::test_card_shows_last_value_of_each_type`, `test_last_reading_ignores_voided` | Proje 3 (D2) | Başarılı |
+| TC-169 | Doktor panelinde "Yorum bekleyen tahliller" | Doktor yorumu yazılmamış tahliller sayılır ve listelenir; referans dışı olan kırmızı işaretlidir; yorum yazılmış tahlil sayılmaz; atanmamış doktor başka hastanın tahlilini görmez | ✅ 🔒 | FR-24, FR-41 | `test_doctor_dashboard.py::test_labs_awaiting_comment`, `test_unassigned_doctor_sees_no_pending_labs` | Proje 3 (D6) | Başarılı |
+| TC-170 | Doktor hasta kartından "Hasta dosyası"nı açar | Tek sayfada Özet · Ölçümler · Tahliller · Uyarılar · Bu hastanın sınırları sekmeleri; özette son değerler, açık uyarılar, "kendimi kötü hissediyorum" bildirimi, acil durum kişisi, yakınlar ve yetkileri, son tahliller; açılış denetim kaydına yazılır | ✅ | FR-41, FR-42 | `test_doctor_dashboard.py::test_patient_file_summary`, `test_patient_file_shows_unwell_report` + tarayıcıda elle deneme | Proje 3 (D1) | Başarılı |
+| TC-171 | Atanmamış doktor, hasta, yakın veya yönetici hasta dosyasını açmaya çalışır | 403; atanmamış doktorun denemesi ACCESS_DENIED olarak kaydedilir; olmayan hasta numarası da 403 döner (hastanın var olup olmadığı sızmaz) | 🔒 ❌ | BR-27, NFR-03 | `test_doctor_dashboard.py::test_patient_file_only_for_doctor`, `test_patient_file_denied_for_unassigned_doctor` | Proje 3 (D1) | Başarılı |
 
 > **Kural motoru kod kapsamı (NFR-28):** `app/services/rule_engine.py` için %98 (hedef ≥ %80).
 
@@ -160,7 +164,7 @@ Sayfalarda JavaScript hatası görülmedi. Backend testleri: **310/310** geçti;
 ## Yeni test eklerken
 
 1. Kendi modülünün testini `backend/tests/test_<modül>.py` dosyasına yaz.
-2. Bu tabloya **sıradaki boş koddan** (TC-24, TC-25 …) satır ekle. Her satırda SRS gereksinimi, test fonksiyonunun adı ve issue/PR numarası olsun.
+2. Bu tabloya **sıradaki boş koddan** (TC-24, TC-25 …) satır ekle. Proje 3 TC aralıkları: Reyhan TC-108–127, Zehra TC-128–147, Nisa TC-148–167, Elif TC-168 ve sonrası. Her satırda SRS gereksinimi, test fonksiyonunun adı ve issue/PR numarası olsun.
 3. Her uç nokta için en az bir 🔒 yetkisiz rol ve bir ⚠️ geçersiz veri senaryosu olmalı.
 4. PR açıklamasının "Nasıl test edildi?" kısmına TC kodlarını yaz.
 5. Test sırasında bir hata bulursan GitHub'da **hata** şablonuyla issue aç; düzeltince buradaki hata tablosuna ekle ve tekrar test ettiğin testi yaz.

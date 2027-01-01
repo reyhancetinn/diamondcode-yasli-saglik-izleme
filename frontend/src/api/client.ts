@@ -404,6 +404,7 @@ export type DoctorDashboardData = {
     awaiting_review: number
     under_review: number
     active_rules: number
+    labs_awaiting_comment: number
   }
   patients: {
     patient_id: number
@@ -421,5 +422,62 @@ export type DoctorDashboardData = {
       unit: string
       measured_at: string
     } | null
+    last_values: LastValue[]
+    labs_awaiting_comment: number
+  }[]
+  pending_labs: PendingLab[]
+}
+
+// Proje 3 (D2): kartta her ölçüm türünün son değeri; o türde açık uyarı varsa flagged
+export type LastValue = {
+  reading_type: ReadingType
+  value_primary: number
+  value_secondary: number | null
+  unit: string
+  measured_at: string
+  flagged: boolean
+}
+
+// Proje 3 (D6): yorum bekleyen tahlil
+export type PendingLab = {
+  lab_id: number
+  patient_id: number
+  patient_name: string
+  test_name: string
+  result_value: number
+  unit: string
+  ref_range_low: number | null
+  ref_range_high: number | null
+  out_of_range: boolean
+  collected_at: string
+}
+
+// Proje 3 (D1): hasta dosyası özeti (yalnızca atanmış doktor)
+export type PatientFileData = {
+  patient_id: number
+  full_name: string
+  birth_date: string
+  age: number
+  gender: string | null
+  height_cm: number
+  phone: string | null
+  emergency_contact_name: string | null
+  emergency_contact_phone: string | null
+  assigned_since: string
+  last_values: LastValue[]
+  open_alerts: number
+  urgent_alerts: number
+  awaiting_review: number
+  unwell_reported: boolean
+  labs_awaiting_comment: number
+  recent_labs: PendingLab[]
+  patient_rules_active: number
+  caregivers: {
+    full_name: string
+    phone: string | null
+    can_view_readings: boolean
+    can_view_labs: boolean
+    can_receive_alerts: boolean
+    can_enter_readings: boolean
   }[]
 }
