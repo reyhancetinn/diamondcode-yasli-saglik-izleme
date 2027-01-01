@@ -3,10 +3,10 @@ import {
   ApiError, apiGet, apiPatch, apiPost,
   type CaregiverAssignment, type CaregiverFound, type CaregiverPermissions,
 } from '../api/client'
-import { NO_PERMISSIONS, PERMISSION_LABELS, PERMISSION_ORDER } from '../auth/caregiverPermissions'
+import { NO_PERMISSIONS, PERMISSION_LABELS, PERMISSION_ORDER, PERMISSION_PACKAGES } from '../auth/caregiverPermissions'
 
 // E3: Hastanın "Bakıcılarım" sayfası (FR-11, BR-24).
-// Bakıcı e-postayla aranır, 5 izinden istenenler verilir (hepsi başta kapalı),
+// Bakıcı e-postayla aranır, 4 izinden istenenler verilir (hepsi başta kapalı),
 // sonradan değiştirilir veya tamamen geri alınır. Doktor atamasına burada dokunulmaz.
 
 function PermissionBoxes({
@@ -18,9 +18,29 @@ function PermissionBoxes({
   onChange: (next: CaregiverPermissions) => void
   disabled?: boolean
 }) {
+  const selected = PERMISSION_PACKAGES.find((pack) =>
+    PERMISSION_ORDER.every((key) => pack.permissions[key] === value[key]),
+  )
+
   return (
     <fieldset className="perm-list" disabled={disabled}>
       <legend>Verilecek izinler</legend>
+      <label className="inline-label">
+        İzin paketi
+        <select
+          value={selected?.id ?? 'custom'}
+          onChange={(event) => {
+            const pack = PERMISSION_PACKAGES.find((item) => item.id === event.target.value)
+            if (pack) onChange({ ...pack.permissions })
+          }}
+        >
+          {PERMISSION_PACKAGES.map((pack) => (
+            <option key={pack.id} value={pack.id}>{pack.label}</option>
+          ))}
+          {!selected && <option value="custom">Özel seçim</option>}
+        </select>
+      </label>
+      <p className="hint">Bir paket seçin veya izinleri tek tek işaretleyin. Kaydetmeden önce seçiminizi kontrol edin.</p>
       {PERMISSION_ORDER.map((key) => (
         <label key={key} className="perm-item">
           <input
@@ -48,7 +68,6 @@ function CaregiverCard({
 }) {
   const saved: CaregiverPermissions = {
     can_view_readings: item.can_view_readings,
-    can_view_ecg: item.can_view_ecg,
     can_view_labs: item.can_view_labs,
     can_receive_alerts: item.can_receive_alerts,
     can_enter_readings: item.can_enter_readings,
