@@ -36,6 +36,8 @@ class Settings(BaseSettings):
     JWT_EXPIRES_MIN: int = 30          # hasta ve bakıcı
     JWT_EXPIRES_MIN_STAFF: int = 15    # doktor ve yönetici
     PASSWORD_RESET_MIN: int = 30       # FR-04: sıfırlama bağlantısı geçerlilik süresi
+    # CR-07: yöneticinin şifresini unutan kullanıcı için oluşturduğu bağlantı (telefonla iletilir)
+    ADMIN_RESET_LINK_HOURS: int = 24
 
     # NFR-03: hassas alanların uygulama düzeyinde şifrelenmesi (AES-256-GCM).
     # 32 baytlık anahtarın base64 hali. Boşsa JWT_SECRET'tan türetilir (yalnızca geliştirme).

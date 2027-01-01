@@ -161,7 +161,7 @@ export default function App() {
             <Route
               path="/kurallar"
               element={
-                <ProtectedRoute roles={['DOKTOR', 'YONETICI']}>
+                <ProtectedRoute roles={['DOKTOR']}>
                   <RulesPage />
                 </ProtectedRoute>
               }

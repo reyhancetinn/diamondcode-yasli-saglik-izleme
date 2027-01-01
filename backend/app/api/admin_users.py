@@ -6,17 +6,22 @@ POST /api/admin/users/{user_id}/reject       -> kayıt talebini reddet
 GET  /api/admin/users                        -> tüm hesaplar (durum ve rol)
 POST /api/admin/users/{user_id}/suspend      -> hesabı askıya al
 POST /api/admin/users/{user_id}/reactivate   -> askıdaki hesabı yeniden etkinleştir
-POST /api/admin/users/{user_id}/role         -> rolü değiştir
+POST /api/admin/users/{user_id}/reset-link   -> şifresini unutan kullanıcı için tek kullanımlık
+                                                sıfırlama bağlantısı oluştur (CR-07)
 
 FR-07 kuralları:
 - Askıya alınan hesap pasif olur; açık oturumları bir sonraki istekte sonlanır (her istekte
   hesabın aktifliği veritabanından kontrol edilir) ve yeni giriş yapamaz.
-- Yönetici kendi hesabını askıya alamaz ve kendi rolünü değiştiremez (sistemin yöneticisiz
-  kalmaması için).
-- Rol değişikliği: hedef rol hasta ise kişinin hasta bilgileri (doğum tarihi, boy), doktor ise
-  ruhsat bilgileri kayıtlı olmalıdır; yoksa kişi o rolle yeniden kayıt olur. Aktif doktor veya
-  bakıcı ataması olan kullanıcının rolü, atamalar sonlandırılmadan değiştirilemez.
-- Tüm işlemler AuditLogs'a yazılır (ACCOUNT_SUSPENDED, ACCOUNT_REACTIVATED, ROLE_CHANGED).
+- Yönetici kendi hesabını askıya alamaz (sistemin yöneticisiz kalmaması için).
+- CR-07: Rol değiştirme kaldırıldı (gerçek hayatta kişinin rolü değişmez; farklı rol için
+  yeniden kayıt olunur).
+- CR-07: Aktif hastası olan doktor askıya alınırken hastaları başka bir aktif doktora devredilir;
+  devredilecek doktor seçilmezse askıya alma yapılmaz (409, hasta sayısıyla).
+- CR-07: Şifresini unutan kullanıcı için yönetici tek kullanımlık sıfırlama bağlantısı oluşturur
+  (ADMIN_RESET_LINK_HOURS saat geçerli). Yönetici şifreyi görmez ve belirlemez; bağlantıyı
+  kullanıcıya iletir.
+- Tüm işlemler AuditLogs'a yazılır (ACCOUNT_SUSPENDED, ACCOUNT_REACTIVATED, PATIENTS_TRANSFERRED,
+  PASSWORD_RESET_LINK_CREATED).
 
 Kurallar:
 - Yalnızca YONETICI (BR-26). Diğer roller 403 alır ve AuditLogs'a yazılır.
@@ -36,6 +41,8 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.api.deps import CurrentUser, Role, require_role
+from app.core.config import settings
+from app.core.security import create_reset_token
 from app.db.session import get_db
 from app.services.audit import log_action
 
@@ -186,12 +193,17 @@ class UserRow(BaseModel):
     last_login_at: datetime | None
 
 
-class RoleChange(BaseModel):
-    role: Literal["HASTA", "DOKTOR", "BAKICI", "YONETICI"]
-
-
 class SuspendRequest(BaseModel):
     reason: str | None = Field(default=None, max_length=200)
+    # CR-07: askıya alınan doktorun aktif hastaları bu doktora devredilir.
+    transfer_to_user_id: int | None = None
+
+
+class ResetLinkOut(BaseModel):
+    user_id: int
+    link: str
+    valid_hours: int
+    message: str
 
 
 def _ip(request: Request) -> str | None:
@@ -239,6 +251,11 @@ def suspend_user(
     user = _get_user(db, user_id)
     if not user["is_active"]:
         raise HTTPException(status.HTTP_409_CONFLICT, "Yalnızca aktif bir hesap askıya alınabilir.")
+
+    transferred = 0
+    if user["role_name"] == Role.DOKTOR:
+        transferred = _transfer_doctor_patients(db, request, admin, user, body.transfer_to_user_id if body else None)
+
     db.execute(text("UPDATE Users SET is_active = 0 WHERE user_id = :id"), {"id": user_id})
     reason = (body.reason or "").strip() if body else ""
     log_action(
@@ -246,7 +263,145 @@ def suspend_user(
         ip_address=_ip(request), details=f"rol: {user['role_name']}" + (f"; gerekçe: {reason}" if reason else ""),
     )
     db.commit()
-    return DecisionResult(user_id=user_id, is_active=False, message=f"{user['full_name']} hesabı askıya alındı.")
+    message = f"{user['full_name']} hesabı askıya alındı."
+    if transferred:
+        message += f" {transferred} hasta yeni doktoruna devredildi."
+    return DecisionResult(user_id=user_id, is_active=False, message=message)
+
+
+def _active_patient_ids(db: Session, doctor_id: int) -> list[int]:
+    return list(
+        db.execute(
+            text(
+                "SELECT patient_id FROM PatientAssignments WHERE assignee_user_id = :d "
+                "AND assignment_type = 'DOCTOR' AND status = 'ACTIVE' FOR UPDATE"
+            ),
+            {"d": doctor_id},
+        ).scalars()
+    )
+
+
+def _transfer_doctor_patients(db: Session, request: Request, admin: CurrentUser, doctor, target_id: int | None) -> int:
+    """CR-07: askıya alınan doktorun aktif hastalarını başka bir aktif doktora devreder.
+
+    Eski atama ENDED olur; yeni doktorla aktif atama açılır (aynı gün eski bir kayıt varsa
+    yeniden etkinleştirilir, zaten aktifse dokunulmaz). Hastası yoksa hiçbir şey yapılmaz.
+    """
+    patient_ids = _active_patient_ids(db, doctor["user_id"])
+    if not patient_ids:
+        return 0
+    if target_id is None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"Bu doktorun {len(patient_ids)} aktif hastası var. Askıya almadan önce hastaların "
+            "devredileceği doktoru seçin.",
+        )
+    if target_id == doctor["user_id"]:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Hastalar aynı doktora devredilemez.")
+    target = db.execute(
+        text("SELECT u.user_id, u.full_name, u.is_active, r.role_name FROM Users u "
+             "JOIN Roles r ON r.role_id = u.role_id WHERE u.user_id = :id"),
+        {"id": target_id},
+    ).mappings().first()
+    if target is None or target["role_name"] != Role.DOKTOR:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Devredilecek kişi bir doktor değil.")
+    if not target["is_active"]:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Devredilecek doktorun hesabı aktif değil.")
+
+    db.execute(
+        text("UPDATE PatientAssignments SET status = 'ENDED', end_date = UTC_DATE() "
+             "WHERE assignee_user_id = :d AND assignment_type = 'DOCTOR' AND status = 'ACTIVE'"),
+        {"d": doctor["user_id"]},
+    )
+    for pid in patient_ids:
+        existing = db.execute(
+            text("SELECT assignment_id, status FROM PatientAssignments WHERE patient_id = :p "
+                 "AND assignee_user_id = :t AND assignment_type = 'DOCTOR' "
+                 "AND (status = 'ACTIVE' OR start_date = UTC_DATE()) ORDER BY status = 'ACTIVE' DESC LIMIT 1"),
+            {"p": pid, "t": target_id},
+        ).mappings().first()
+        if existing and existing["status"] == "ACTIVE":
+            continue
+        if existing:
+            db.execute(
+                text("UPDATE PatientAssignments SET status = 'ACTIVE', end_date = NULL, "
+                     "granted_by_user_id = :a WHERE assignment_id = :id"),
+                {"a": admin.user_id, "id": existing["assignment_id"]},
+            )
+        else:
+            db.execute(
+                text(
+                    """
+                    INSERT INTO PatientAssignments
+                        (patient_id, assignee_user_id, granted_by_user_id, assignment_type,
+                         can_view_readings, can_view_ecg, can_view_labs, can_receive_alerts,
+                         can_enter_readings, status, start_date)
+                    VALUES (:p, :t, :a, 'DOCTOR', 1, 1, 1, 1, 0, 'ACTIVE', UTC_DATE())
+                    """
+                ),
+                {"p": pid, "t": target_id, "a": admin.user_id},
+            )
+        log_action(
+            db, "ASSIGNMENT_CREATED", "SUCCESS", user_id=admin.user_id, patient_id=pid,
+            entity_type="PatientAssignments", ip_address=_ip(request),
+            details=f"devir: doktor {doctor['user_id']} -> {target_id}",
+        )
+    log_action(
+        db, "PATIENTS_TRANSFERRED", "SUCCESS", user_id=admin.user_id, entity_type="Users",
+        entity_id=doctor["user_id"], ip_address=_ip(request),
+        details=f"{len(patient_ids)} hasta -> doktor {target_id}",
+    )
+    return len(patient_ids)
+
+
+@router.get("/users/{user_id}/active-patient-count")
+def doctor_active_patient_count(
+    user_id: int,
+    admin: CurrentUser = Depends(require_role(Role.YONETICI)),
+    db: Session = Depends(get_db),
+):
+    """Askıya alma ekranı için: doktorun kaç aktif hastası var (sayı; sağlık verisi yok, BR-27)."""
+    _get_user(db, user_id)
+    count = db.execute(
+        text("SELECT COUNT(*) FROM PatientAssignments WHERE assignee_user_id = :d "
+             "AND assignment_type = 'DOCTOR' AND status = 'ACTIVE'"),
+        {"d": user_id},
+    ).scalar()
+    return {"user_id": user_id, "active_patients": int(count or 0)}
+
+
+@router.post("/users/{user_id}/reset-link", response_model=ResetLinkOut)
+def create_reset_link(
+    user_id: int,
+    request: Request,
+    admin: CurrentUser = Depends(require_role(Role.YONETICI)),
+    db: Session = Depends(get_db),
+):
+    """CR-07: şifresini unutan kullanıcı için tek kullanımlık sıfırlama bağlantısı.
+
+    Bağlantı kullanılınca veya şifre başka yoldan değişince geçersizleşir (FR-04 parmak izi).
+    Yönetici şifreyi görmez ve belirlemez.
+    """
+    _not_self(admin, user_id, "şifresini buradan sıfırlayamazsınız; Profil'den değiştirin")
+    user = _get_user(db, user_id)
+    if not user["is_active"]:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Yalnızca aktif bir hesap için bağlantı oluşturulabilir.")
+    password_hash = db.execute(
+        text("SELECT password_hash FROM Users WHERE user_id = :id"), {"id": user_id}
+    ).scalar()
+    hours = settings.ADMIN_RESET_LINK_HOURS
+    token = create_reset_token(user_id, password_hash, minutes=hours * 60)
+    log_action(
+        db, "PASSWORD_RESET_LINK_CREATED", "SUCCESS", user_id=admin.user_id, entity_type="Users",
+        entity_id=user_id, ip_address=_ip(request),
+    )
+    db.commit()
+    return ResetLinkOut(
+        user_id=user_id,
+        link=f"{settings.FRONTEND_ORIGIN}/sifre-sifirla?token={token}",
+        valid_hours=hours,
+        message=f"Bağlantı {hours} saat geçerli ve tek kullanımlıktır. {user['full_name']} kişisine güvenli bir yolla iletin.",
+    )
 
 
 @router.post("/users/{user_id}/reactivate", response_model=DecisionResult)
@@ -269,72 +424,3 @@ def reactivate_user(
     )
     db.commit()
     return DecisionResult(user_id=user_id, is_active=True, message=f"{user['full_name']} hesabı yeniden etkinleştirildi.")
-
-
-_ROLE_TEXT = {"HASTA": "hasta", "DOKTOR": "doktor", "BAKICI": "bakıcı", "YONETICI": "yönetici"}
-
-
-@router.post("/users/{user_id}/role", response_model=UserRow)
-def change_role(
-    user_id: int,
-    body: RoleChange,
-    request: Request,
-    admin: CurrentUser = Depends(require_role(Role.YONETICI)),
-    db: Session = Depends(get_db),
-):
-    _not_self(admin, user_id, "rolünü değiştiremezsiniz")
-    user = _get_user(db, user_id)
-    old = user["role_name"]
-    if old == body.role:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Kullanıcının rolü zaten bu.")
-
-    # Eski rolden kalan aktif atamalar varken rol değişmez (erişim karışmasın).
-    if old in ("DOKTOR", "BAKICI"):
-        active = db.execute(
-            text("SELECT COUNT(*) FROM PatientAssignments WHERE assignee_user_id = :id AND status = 'ACTIVE'"),
-            {"id": user_id},
-        ).scalar()
-        if active:
-            raise HTTPException(
-                status.HTTP_409_CONFLICT,
-                f"Kullanıcının {active} aktif ataması var. Rol değiştirmeden önce atamaları sonlandırın.",
-            )
-    if old == "HASTA":
-        active = db.execute(
-            text(
-                "SELECT COUNT(*) FROM PatientAssignments pa JOIN Patients p ON p.patient_id = pa.patient_id "
-                "WHERE p.user_id = :id AND pa.status = 'ACTIVE'"
-            ),
-            {"id": user_id},
-        ).scalar()
-        if active:
-            raise HTTPException(
-                status.HTTP_409_CONFLICT,
-                f"Hastanın {active} aktif doktor/bakıcı ataması var. Rol değiştirmeden önce atamaları sonlandırın.",
-            )
-    # Hedef rolün zorunlu bilgileri kayıtlı mı?
-    if body.role == "HASTA" and not db.execute(
-        text("SELECT 1 FROM Patients WHERE user_id = :id"), {"id": user_id}
-    ).first():
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            "Bu kişinin hasta bilgileri (doğum tarihi, boy, KVKK onayı) yok. Hasta olarak yeniden kayıt olmalıdır.",
-        )
-    if body.role == "DOKTOR" and not db.execute(
-        text("SELECT 1 FROM Doctors WHERE user_id = :id"), {"id": user_id}
-    ).first():
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            "Bu kişinin ruhsat bilgileri yok. Doktor olarak yeniden kayıt olmalıdır (FR-09).",
-        )
-
-    db.execute(
-        text("UPDATE Users SET role_id = (SELECT role_id FROM Roles WHERE role_name = :r) WHERE user_id = :id"),
-        {"r": body.role, "id": user_id},
-    )
-    log_action(
-        db, "ROLE_CHANGED", "SUCCESS", user_id=admin.user_id, entity_type="Users", entity_id=user_id,
-        ip_address=_ip(request), details=f"{old} -> {body.role}",
-    )
-    db.commit()
-    return next(r for r in list_users(admin, db) if r.user_id == user_id)
