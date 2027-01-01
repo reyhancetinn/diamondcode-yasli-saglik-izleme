@@ -75,7 +75,7 @@ def doctor_dashboard(
             SELECT p.patient_id, u.full_name, p.birth_date, pa.start_date AS assigned_since,
                    COALESCE(SUM(a.status <> 'RESOLVED'), 0)                            AS open_alerts,
                    COALESCE(SUM(a.status <> 'RESOLVED' AND a.severity = 'URGENT'), 0)  AS urgent_alerts,
-                   COALESCE(SUM(a.status = 'ACKNOWLEDGED'), 0)                         AS awaiting_review,
+                   COALESCE(SUM(a.status IN ('NOTIFIED', 'ACKNOWLEDGED')), 0)          AS awaiting_review,
                    COALESCE(SUM(a.status = 'UNDER_REVIEW'), 0)                         AS under_review
             FROM PatientAssignments pa
             JOIN Patients p ON p.patient_id = pa.patient_id
