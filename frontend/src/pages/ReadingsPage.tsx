@@ -89,7 +89,8 @@ export default function ReadingsPage({ patientId: fixedPatientId }: { patientId?
         setPatients(list)
         // Doktor panelinden gelindiyse (?hasta=ID) o hasta seçili açılır (G2).
         const wanted = fixedPatientId ?? Number(new URLSearchParams(window.location.search).get('hasta'))
-        const preselect = list.find((p) => p.patient_id === wanted) ?? list[0]
+        // Hasta dosyasında (patientId) başka hastaya düşülmez; yalnızca o hasta gösterilir.
+        const preselect = list.find((p) => p.patient_id === wanted) ?? (fixedPatientId ? undefined : list[0])
         const valid = preselect && matchesPatientLink(window.location.search, preselect.patient_id)
         setPatientId(valid ? preselect.patient_id : null)
       })
