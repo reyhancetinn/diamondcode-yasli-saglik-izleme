@@ -249,7 +249,8 @@ CREATE TABLE Alerts (
   review_note             TEXT NULL,
   -- Proje 3 (B3/D3): doktorun kapatırken seçtiği aksiyon
   resolution_action       ENUM('PATIENT_CALLED','MEDICATION_ADJUSTED','APPOINTMENT_GIVEN',
-                               'REFERRED_EMERGENCY','FALSE_ALARM','OTHER') NULL,
+                               'REFERRED_EMERGENCY','FALSE_ALARM','OTHER',
+                               'READING_VOIDED') NULL,  -- READING_VOIDED: tetikleyen ölçüm iptal edildi (sistem kapatır, CR-12)
   CONSTRAINT fk_al_patient FOREIGN KEY (patient_id)              REFERENCES Patients(patient_id),
   CONSTRAINT fk_al_rule    FOREIGN KEY (rule_id)                 REFERENCES AlertRules(rule_id),
   CONSTRAINT fk_al_trig    FOREIGN KEY (triggering_reading_id)   REFERENCES HealthReadings(reading_id),
