@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ApiError, apiGet, type CaregiverPatient } from '../api/client'
+import { ApiError, apiGet, apiPost, type CaregiverPatient } from '../api/client'
 import { PERMISSION_ORDER, PERMISSION_SHORT } from '../auth/caregiverPermissions'
 import './CaregiverPanelPage.css'
 
@@ -79,6 +79,30 @@ function PatientCard({ patient: p }: { patient: PanelPatient }) {
 }
 
 export default function CaregiverPanelPage() {
+  const [code, setCode] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [inviteError, setInviteError] = useState('')
+  const [accepted, setAccepted] = useState(0)
+
+  async function accept() {
+    if (busy || !code.trim()) return
+    if (!/^[0-9]{6}$/.test(code.trim())) {
+      setInviteError('Lütfen 6 haneli davet kodunu girin.')
+      return
+    }
+    setBusy(true)
+    setInviteError('')
+    try {
+      await apiPost('/caregiver/invites/accept', { code: code.trim() })
+      setCode('')
+      setAccepted(n => n + 1)
+    } catch (err) {
+      setInviteError(err instanceof ApiError ? err.message : 'Kod kullanılamadı. Lütfen tekrar deneyin.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const [patients, setPatients] = useState<PanelPatient[] | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -111,11 +135,22 @@ export default function CaregiverPanelPage() {
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', load)
     }
-  }, [])
+  }, [accepted])
 
   return (
     <section className="cg-panel">
       <h2>Baktığınız kişiler</h2>
+      <details className="card">
+        <summary>Davet kodu gir</summary>
+        <form onSubmit={(e) => { e.preventDefault(); void accept() }}>
+          <label htmlFor="invite-code">Hastanın paylaştığı kod</label>
+          <input id="invite-code" value={code} autoComplete="off" spellCheck={false} inputMode="numeric" placeholder="6 haneli kod"
+            onChange={e => { setCode(e.target.value); setInviteError('') }} disabled={busy} />
+          <button className="btn btn-primary" type="submit" disabled={busy || !code.trim()}>Daveti kabul et</button>
+        </form>
+        {inviteError && <p role="alert" className="alert alert-error">{inviteError}</p>}
+        {accepted > 0 && !code && !inviteError && <p role="status">Davet kabul edildi.</p>}
+      </details>
       {error && <p className="alert alert-error" role="alert">{error}</p>}
       {patients === null && !error && <p>Yükleniyor…</p>}
       {patients?.length === 0 && <p className="alert alert-ok">Henüz size izin veren bir hasta yok.</p>}
