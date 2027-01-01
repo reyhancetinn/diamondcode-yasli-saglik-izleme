@@ -140,3 +140,44 @@ def test_successful_login_resets_counter(client, db):
 
 def test_me_without_token_returns_401(client):
     assert client.get("/api/auth/me").status_code == 401
+
+
+# ---------------------------------------------------------------- İ-7 şifre değiştirme
+def _auth(client, email, password="Demo1234!Demo"):
+    r = client.post("/api/auth/login", json={"email": email, "password": password})
+    assert r.status_code == 200, r.text
+    return {"Authorization": f"Bearer {r.json()['access_token']}"}
+
+
+def test_user_changes_own_password(client, db):
+    h = _auth(client, "hasta@demo.local")
+    r = client.post("/api/auth/change-password", headers=h,
+                    json={"current_password": "Demo1234!Demo", "new_password": "YeniSifre2027x"})
+    assert r.status_code == 200, r.text
+    old = client.post("/api/auth/login", json={"email": "hasta@demo.local", "password": "Demo1234!Demo"})
+    assert old.status_code == 401
+    assert client.post("/api/auth/login", json={"email": "hasta@demo.local", "password": "YeniSifre2027x"}).status_code == 200
+    assert _count(db, "SELECT COUNT(*) FROM AuditLogs WHERE action_type='PASSWORD_CHANGE' AND outcome='SUCCESS' AND user_id=3") == 1
+
+
+def test_change_password_needs_correct_current_password(client, db):
+    h = _auth(client, "doktor@demo.local")
+    r = client.post("/api/auth/change-password", headers=h,
+                    json={"current_password": "yanlis-sifre-1", "new_password": "YeniSifre2027x"})
+    assert r.status_code == 400 and "yanlış" in r.json()["detail"]
+    assert _count(db, "SELECT COUNT(*) FROM AuditLogs WHERE action_type='PASSWORD_CHANGE' AND outcome='DENIED' AND user_id=2") == 1
+
+
+def test_change_password_rules_and_same_password(client):
+    h = _auth(client, "bakici@demo.local")
+    weak = client.post("/api/auth/change-password", headers=h,
+                       json={"current_password": "Demo1234!Demo", "new_password": "kisa1"})
+    assert weak.status_code == 422
+    same = client.post("/api/auth/change-password", headers=h,
+                       json={"current_password": "Demo1234!Demo", "new_password": "Demo1234!Demo"})
+    assert same.status_code == 422
+
+
+def test_change_password_requires_login(client):
+    r = client.post("/api/auth/change-password", json={"current_password": "x", "new_password": "YeniSifre2027x"})
+    assert r.status_code == 401

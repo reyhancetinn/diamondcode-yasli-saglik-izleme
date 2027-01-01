@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { ApiError, apiGet, apiPut } from '../api/client'
 import { ROLE_LABELS } from '../auth/roles'
+import ChangePasswordForm from '../components/ChangePasswordForm'
 import type { Role } from '../api/client'
 
 // Profilim (FR-08 hasta profili, FR-09 doktor profili, BR-26 "kendi profil: oku, güncelle").
@@ -231,6 +232,7 @@ export default function ProfilePage() {
           Kaydet
         </button>
       </form>
+      <ChangePasswordForm />
     </section>
   )
 }
