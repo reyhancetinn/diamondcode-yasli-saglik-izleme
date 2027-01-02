@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { unassignedPatients } from '../api/unassignedPatients'
 import { ApiError, apiGet, apiPost, type AssignmentOptions, type DoctorAssignment } from '../api/client'
 
 // D4 / B2: Yönetici · Doktor atamaları (FR-10, FR-12, BR-26).
@@ -8,6 +10,8 @@ import { ApiError, apiGet, apiPost, type AssignmentOptions, type DoctorAssignmen
 const fmtDate = (d: string | null) => (d ? new Date(d + 'T00:00:00').toLocaleDateString('tr-TR') : '—')
 
 export default function AdminAssignmentsPage() {
+  const [params, setParams] = useSearchParams()
+  const onlyUnassigned = params.get('doktorsuz') === '1'
   const [rows, setRows] = useState<DoctorAssignment[] | null>(null)
   const [options, setOptions] = useState<AssignmentOptions | null>(null)
   const [showEnded, setShowEnded] = useState(false)
@@ -33,9 +37,14 @@ export default function AdminAssignmentsPage() {
       .catch((err) => setError(err instanceof ApiError ? err.message : 'Hasta ve doktor listesi yüklenemedi.'))
   }, [])
 
+  const patients = onlyUnassigned
+    ? (options && rows ? unassignedPatients(options, rows) : [])
+    : (options?.patients ?? [])
+  const selected = patients.some(p => String(p.patient_id) === patientId)
+
   async function submit(e: FormEvent) {
     e.preventDefault()
-    if (!patientId || !doctorId) {
+    if (!selected || !doctorId) {
       setFormError('Hasta ve doktor seçin.')
       return
     }
@@ -50,6 +59,7 @@ export default function AdminAssignmentsPage() {
       setNotice(`${a.doctor_name}, ${a.patient_name} adlı hastaya atandı.`)
       setPatientId('')
       setDoctorId('')
+      if (onlyUnassigned) setRows(null)
       load()
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Atama yapılamadı.')
@@ -84,10 +94,22 @@ export default function AdminAssignmentsPage() {
 
       <form className="form-card card" onSubmit={submit} noValidate>
         <h2>Yeni atama</h2>
+        <label className="checkbox perm-item">
+          <input type="checkbox" checked={onlyUnassigned} onChange={(e) => {
+            setParams(e.target.checked ? { doktorsuz: '1' } : {}, { replace: true })
+            setPatientId('')
+            setDoctorId('')
+            setFormError(null)
+          }} />
+          Yalnızca doktoru olmayan hastaları göster
+        </label>
+        {onlyUnassigned && options && rows && patients.length === 0 && (
+          <p className="hint">Atama bekleyen hasta yok.</p>
+        )}
         <label htmlFor="as-patient">Hasta</label>
-        <select id="as-patient" value={patientId} onChange={(e) => { setPatientId(e.target.value); setFormError(null) }}>
+        <select id="as-patient" value={selected ? patientId : ''} onChange={(e) => { setPatientId(e.target.value); setFormError(null) }}>
           <option value="">Hasta seçin</option>
-          {options?.patients.map((p) => (
+          {patients.map((p) => (
             <option key={p.patient_id} value={p.patient_id}>{p.full_name} ({p.email})</option>
           ))}
         </select>
@@ -101,7 +123,7 @@ export default function AdminAssignmentsPage() {
           ))}
         </select>
         {formError && <p className="field-error">{formError}</p>}
-        <p className="hint">Listede yalnızca hesabı onaylanmış hastalar ve doktorlar görünür.</p>
+        <p className="hint">Listede yalnızca aktif hasta ve doktor hesapları görünür.</p>
         <button type="submit" className="btn btn-primary" disabled={busy}>Doktoru ata</button>
       </form>
 

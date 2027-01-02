@@ -42,7 +42,7 @@ def test_pending_list_shows_new_accounts_with_doctor_license(client, auth_header
     by_id = {u["user_id"]: u for u in r.json()}
     assert by_id[doc]["requested_role"] == "DOKTOR"
     assert by_id[doc]["license_no"] == "TEST-ONAY-01"
-    assert by_id[pat]["requested_role"] == "HASTA" and by_id[pat]["license_no"] is None
+    assert pat not in by_id        # CR-08: hasta hesabı onaya düşmez, hemen aktif
     # Aktif seed hesapları listede yok
     assert not {1, 2, 3, 4} & by_id.keys()
 
@@ -55,11 +55,11 @@ def test_pending_list_contains_no_health_data(client, auth_header):
 
 
 def test_approve_activates_account_and_user_can_login(client, db, auth_header):
-    uid = _register(client, NEW_PATIENT)
-    assert _login(client, NEW_PATIENT).status_code == 403
+    uid = _register(client, NEW_DOCTOR)
+    assert _login(client, NEW_DOCTOR).status_code == 403
     r = client.post(f"/api/admin/users/{uid}/approve", headers=auth_header(SEED_USERS["yonetici"]))
     assert r.status_code == 200 and r.json()["is_active"] is True
-    assert _login(client, NEW_PATIENT).status_code == 200
+    assert _login(client, NEW_DOCTOR).status_code == 200
     logged = db.execute(
         text("SELECT COUNT(*) FROM AuditLogs WHERE action_type='ACCOUNT_APPROVED' AND entity_id=:u AND user_id=1"),
         {"u": uid},
@@ -98,7 +98,7 @@ def test_unknown_user_returns_404(client, auth_header):
 
 
 def test_non_admin_roles_are_forbidden(client, db, auth_header):
-    uid = _register(client, NEW_PATIENT)
+    uid = _register(client, NEW_DOCTOR)
     for role in ("doktor", "hasta", "bakici"):
         h = auth_header(SEED_USERS[role])
         assert client.get("/api/admin/pending-users", headers=h).status_code == 403

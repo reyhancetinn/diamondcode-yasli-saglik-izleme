@@ -79,8 +79,9 @@ def test_new_registration_counts_as_pending(client, auth_header):
     )
     assert r.status_code == 201, r.text
     d = _dashboard(client, auth_header)
-    assert d["pending_accounts"] == 2
-    assert d["users_by_role"]["BAKICI"] == 1  # henüz onaylanmadı, aktif sayıya girmez
+    # CR-08: bakıcı (yakın) hesabı onay beklemez; hemen aktif sayılır
+    assert d["pending_accounts"] == 1
+    assert d["users_by_role"]["BAKICI"] == 2
 
 
 # ------------------------------------------------------------------ başarısız girişler
