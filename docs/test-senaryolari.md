@@ -155,6 +155,9 @@ Yönerge Bölüm 5 ("Test, Hata Takibi ve Müşteri Kabulü") ve rapor bölüm 8
 | TC-116 | Yönetici, şifresini unutan kullanıcı için "Şifre sıfırlama bağlantısı" oluşturur | 24 saat geçerli, tek kullanımlık bağlantı üretilir (yönetici şifreyi görmez); kullanıcı bağlantıyla yeni şifre belirler, bağlantı ikinci kez çalışmaz; kendi hesabı ve pasif hesap için oluşturulamaz (409); yönetici dışı roller 403 | ✅ ⚠️ 🔒 | FR-04, FR-07, CR-07 | `test_srs_uyum.py::test_admin_creates_single_use_reset_link`, `::test_reset_link_rules` + tarayıcı | CR-07 | Başarılı |
 | TC-117 | Yönetici bir kullanıcının rolünü değiştirmeye çalışır | CR-07: Rol değiştirme kaldırıldı; ekranda seçenek yok, uç nokta yok (404/405) | 🔒 | FR-07, CR-07 | `test_srs_uyum.py::test_role_change_is_removed` | CR-07 | Başarılı |
 
+
+| TC-114 | Kullanıcı Profil'de mevcut şifresini ve kurallara uygun yeni şifresini girip "Şifreyi değiştir"e basar; ayrıca yanlış mevcut şifre, kısa şifre, aynı şifre ve girişsiz istek denenir | Şifre değişir, eski şifreyle giriş yapılamaz, denetim kaydına PASSWORD_CHANGE yazılır; yanlış mevcut şifre 400 (DENIED kaydı), kural dışı/aynı şifre 422, girişsiz 401 | ✅ ⚠️ 🔒 | FR-04, BR-26 | `test_auth.py::test_user_changes_own_password`, `::test_change_password_needs_correct_current_password`, `::test_change_password_rules_and_same_password`, `::test_change_password_requires_login` + tarayıcı | İ-7 | Başarılı |
+
 > **Kural motoru kod kapsamı (NFR-28):** `app/services/rule_engine.py` için %98 (hedef ≥ %80).
 
 ---
