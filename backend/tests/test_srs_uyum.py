@@ -467,6 +467,32 @@ def test_suspending_doctor_transfers_patients(client, db, auth_header):
     assert client.get("/api/patients/1/readings?days=7", headers=auth_header((5, "DOKTOR"))).status_code == 200
 
 
+def test_transfer_releases_alerts_under_review_to_new_doctor(client, db, auth_header):
+    # Nisa'nın #57 incelemesi: askıya alınan doktorun "Ele al" dediği uyarı yeni doktora düşmeli
+    doc1, doc2 = auth_header((2, "DOKTOR")), auth_header((5, "DOKTOR"))
+    hasta = auth_header(SEED_USERS["hasta"])
+    db.execute(text("UPDATE AlertRules SET approval_status = 'ACTIVE', approved_by_user_id = 2, "
+                    "source_reference = 'ADA 2026' WHERE rule_id = 1"))
+    r = client.post("/api/patients/1/readings", headers=hasta, json={"reading_type": "GLUCOSE", "value_primary": 300,
+                    "unit": "mg/dL", "measured_at": "2026-12-30T08:00:00"})
+    assert r.status_code == 201, r.text
+    aid = db.execute(text("SELECT alert_id FROM Alerts WHERE patient_id = 1 AND status <> 'RESOLVED' "
+                          "ORDER BY alert_id DESC LIMIT 1")).scalar()
+    assert client.post(f"/api/alerts/{aid}/take", headers=doc1).status_code == 200
+    assert client.get("/api/alerts/summary", headers=doc2).json()["badge"] == 0
+
+    r = client.post("/api/admin/users/2/suspend", headers=auth_header(ADMIN), json={"transfer_to_user_id": 5})
+    assert r.status_code == 200, r.text
+
+    status, reviewer = db.execute(text("SELECT status, reviewed_by_user_id FROM Alerts WHERE alert_id = :a"),
+                                  {"a": aid}).one()
+    assert (status, reviewer) == ("ACKNOWLEDGED", None)
+    assert client.get("/api/alerts/summary", headers=doc2).json()["badge"] >= 1
+    assert client.post(f"/api/alerts/{aid}/take", headers=doc2).status_code == 200   # yeni doktor ele alabilir
+    assert db.execute(text("SELECT COUNT(*) FROM AuditLogs WHERE action_type = 'ALERT_REVIEW_RELEASED' "
+                           "AND entity_id = :a"), {"a": aid}).scalar() == 1
+
+
 def test_transfer_target_must_be_another_active_doctor(client, auth_header):
     h = auth_header(ADMIN)
     assert client.post("/api/admin/users/2/suspend", headers=h, json={"transfer_to_user_id": 2}).status_code == 422

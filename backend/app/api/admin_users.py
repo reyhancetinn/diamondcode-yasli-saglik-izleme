@@ -37,7 +37,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 from sqlalchemy.orm import Session
 
 from app.api.deps import CurrentUser, Role, require_role
@@ -346,12 +346,39 @@ def _transfer_doctor_patients(db: Session, request: Request, admin: CurrentUser,
             entity_type="PatientAssignments", ip_address=_ip(request),
             details=f"devir: doktor {doctor['user_id']} -> {target_id}",
         )
+    _release_reviews(db, request, admin, doctor["user_id"], patient_ids)
     log_action(
         db, "PATIENTS_TRANSFERRED", "SUCCESS", user_id=admin.user_id, entity_type="Users",
         entity_id=doctor["user_id"], ip_address=_ip(request),
         details=f"{len(patient_ids)} hasta -> doktor {target_id}",
     )
     return len(patient_ids)
+
+
+def _release_reviews(db: Session, request: Request, admin: CurrentUser, doctor_id: int, patient_ids: list[int]) -> None:
+    """Devredilen hastaların, askıya alınan doktorun "Ele al" dediği (UNDER_REVIEW) uyarıları
+    ACKNOWLEDGED'a geri alınır ve incelemeyi yapan bilgisi boşaltılır. Böylece uyarı yeni doktorun
+    rozetine "ele alınmayı bekliyor" olarak düşer; askıya alınan doktorda sahipsiz kalmaz
+    (Nisa'nın #57 incelemesi; #64'teki doktor değişikliği çözümüyle aynı yaklaşım).
+    Denetim kaydına sağlık verisi yazılmaz.
+    """
+    rows = db.execute(
+        text("SELECT alert_id, patient_id FROM Alerts WHERE status = 'UNDER_REVIEW' "
+             "AND reviewed_by_user_id = :d AND patient_id IN :pids FOR UPDATE")
+        .bindparams(bindparam("pids", expanding=True)),
+        {"d": doctor_id, "pids": patient_ids},
+    ).mappings().all()
+    for r in rows:
+        db.execute(
+            text("UPDATE Alerts SET status = 'ACKNOWLEDGED', reviewed_by_user_id = NULL, reviewed_at = NULL "
+                 "WHERE alert_id = :a"),
+            {"a": r["alert_id"]},
+        )
+        log_action(
+            db, "ALERT_REVIEW_RELEASED", "SUCCESS", user_id=admin.user_id, patient_id=r["patient_id"],
+            entity_type="Alerts", entity_id=r["alert_id"], ip_address=_ip(request),
+            details=f"sorumlu doktor değişti (doktor {doctor_id} askıya alındı)",
+        )
 
 
 @router.get("/users/{user_id}/active-patient-count")
