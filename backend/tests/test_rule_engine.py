@@ -346,6 +346,32 @@ def test_patient_specific_threshold_does_not_disable_global_trend(db):
     assert len(alerts_for(db, trend)) == 1               # farklı kural türü etkilenmez
 
 
+def test_patient_low_threshold_does_not_disable_global_high_threshold(db):
+    # Proje 3: hastaya "düşük şeker" sınırı yazılınca sistemin "yüksek şeker" güvenlik eşiği çalışmaya devam eder
+    high = add_rule(db, params={"operator": ">=", "value": 250})
+    low = add_rule(db, params={"operator": "<=", "value": 70}, patient_id=PATIENT)
+    add_reading(db, 260)
+    add_reading(db, 60)
+    assert len(alerts_for(db, high)) == 1
+    assert len(alerts_for(db, low)) == 1
+
+
+def test_patient_diastolic_rule_does_not_disable_global_systolic_rule(db):
+    systolic = add_rule(db, reading_type="BP", params={"operator": ">=", "value": 160})
+    add_rule(db, reading_type="BP", patient_id=PATIENT,
+             params={"operator": ">=", "value": 95, "field": "diastolic"})
+    add_reading(db, 170, reading_type="BP", unit="mmHg", secondary=80)
+    assert len(alerts_for(db, systolic)) == 1            # farklı alan: genel kural çalışır
+
+
+def test_patient_decreasing_trend_does_not_disable_global_increasing_trend(db):
+    inc = add_rule(db, kind="TREND", params={"n": 3, "direction": "increasing"})
+    add_rule(db, kind="TREND", params={"n": 3, "direction": "decreasing"}, patient_id=PATIENT)
+    for v in (100, 105, 111):
+        add_reading(db, v)
+    assert len(alerts_for(db, inc)) == 1
+
+
 def test_other_patients_rule_does_not_apply(db):
     other = make_patient(db)
     glob = add_rule(db, params={"operator": ">=", "value": 250})
