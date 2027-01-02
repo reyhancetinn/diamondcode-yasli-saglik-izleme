@@ -14,7 +14,10 @@ Uygulanan SRS kuralları:
 - BR-13 / FR-27: Yalnızca approval_status = ACTIVE kurallar uyarı üretir.
 - FR-24: TREND -> son N geçerli ölçüm kesin artan / azalan.
 - FR-20: İptal edilmiş (VOIDED) ölçümler değerlendirmeye katılmaz.
-- BR-17: Aynı ölçüm türü ve kural türü için hastaya özel kural varsa sistem geneli kural çalışmaz.
+- BR-17: Aynı ölçüm türü, kural türü ve YÖN için hastaya özel kural varsa sistem geneli kural
+  çalışmaz. Yön: eşikte üst sınır (>, >=) / alt sınır (<, <=) ve ölçülen alan (ör. büyük/küçük
+  tansiyon); trendde artış / azalış. Böylece hastaya "düşük şeker" sınırı yazılınca sistemin
+  "yüksek şeker" eşiği devre dışı kalmaz (Proje 3).
 - FR-29 / BR-14: Uyarıya kural no, sürüm, önem, tetikleyen ölçüm, pencere ve kanıt
   ölçümler yazılır. THRESHOLD'da kanıt yalnızca tetikleyen ölçümdür.
 - FR-30 / BR-18: Aynı hasta + kural için RESOLVED olmayan uyarı varsa yenisi açılmaz;
@@ -167,12 +170,31 @@ def _load_rules(db: Session, reading: _Reading) -> list[_Rule]:
             params = json.loads(params)
         rules.append(_Rule(r["rule_id"], r["patient_id"], r["name"], r["rule_kind"], params, r["severity"], r["version"]))
 
-    kinds_with_patient_rule = {r.rule_kind for r in rules if r.patient_id is not None}
+    overridden = {_override_key(r) for r in rules if r.patient_id is not None}
     return [
         r for r in rules
         if r.rule_kind in SUPPORTED_KINDS
-        and (r.patient_id is not None or r.rule_kind not in kinds_with_patient_rule)
+        and (r.patient_id is not None or _override_key(r) not in overridden)
     ]
+
+
+def _override_key(rule: _Rule) -> tuple:
+    """BR-17: hastaya özel kuralın hangi genel kuralın yerine geçtiğini belirler.
+
+    Yalnızca aynı türde ve aynı YÖNDE olan genel kural devre dışı kalır. Örneğin hastaya
+    "kan şekeri <= 70" (alt sınır) yazılması, sistemin "kan şekeri >= 250" (üst sınır)
+    eşiğini kapatmaz; "kan şekeri >= 300" ise kapatır (hastaya özel üst sınır).
+    """
+    params = rule.params if isinstance(rule.params, dict) else {}
+    if rule.rule_kind == "THRESHOLD":
+        op = params.get("operator")
+        direction = "high" if op in (">", ">=") else "low" if op in ("<", "<=") else str(op)
+        field = params.get("field", "primary")
+        field = "primary" if field == "systolic" else field
+        return (rule.rule_kind, direction, field)
+    if rule.rule_kind == "TREND":
+        return (rule.rule_kind, params.get("direction"), params.get("field", "primary"))
+    return (rule.rule_kind,)
 
 
 def _trend_window(db: Session, reading: _Reading, n: int) -> list[_Reading]:

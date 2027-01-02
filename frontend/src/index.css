@@ -369,3 +369,5 @@ form.form-card .radio-group > label:not(.radio):not(.checkbox) { flex: 1 1 10rem
 .request-form { display: grid; gap: .4rem; margin-top: .5rem; }
 .request-form textarea { width: 100%; }
 .template-chips { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .5rem; }
+/* İ-7: profildeki şifre değiştirme bölümü, profil formundan ayrı dursun */
+.change-password { margin-top: 2.5rem; padding-top: 1.5rem; border-top: 1px solid #d5dde3; }
