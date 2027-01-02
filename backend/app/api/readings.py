@@ -18,6 +18,7 @@ Kurallar:
 """
 from __future__ import annotations
 
+import json
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -131,6 +132,11 @@ class ReadingOut(BaseModel):
     diff_pct: float | None = None          # FR-22: yüzde değişim
     rate_per_hour: float | None = None     # FR-23: birim/saat
     bmi: float | None = None               # FR-21: kilo ölçümlerinde, profildeki güncel boyla
+
+
+class VoidOut(ReadingOut):
+    # Proje 3 · CR-12: bu iptal yüzünden kapanan uyarı sayısı (ekranda bilgi olarak gösterilir)
+    closed_alerts: int = 0
 
 
 # ----------------------------------------------------------------- yardımcılar
@@ -390,7 +396,7 @@ def list_readings(
     return out
 
 
-@router.post("/readings/{reading_id}/void", response_model=ReadingOut)
+@router.post("/readings/{reading_id}/void", response_model=VoidOut)
 def void_reading(
     reading_id: int,
     body: VoidRequest,
@@ -422,6 +428,7 @@ def void_reading(
         ip_address=request.client.host if request.client else None,
         details="ölçüm iptal edildi",  # BR-31: ölçüm değeri yazılmaz
     )
+    closed = _close_alerts_of_voided(db, reading_id, reading["patient_id"], user.user_id, request)
     db.commit()
 
     row = db.execute(
@@ -436,4 +443,60 @@ def void_reading(
         ),
         {"id": reading_id},
     ).mappings().first()
-    return ReadingOut(**row)
+    return VoidOut(**row, closed_alerts=closed)
+
+
+def _close_alerts_of_voided(db: Session, reading_id: int, patient_id: int, user_id: int,
+                            request: Request) -> int:
+    """Proje 3 · CR-12: iptal edilen ölçümün oluşturduğu açık uyarıyı kapatır.
+
+    Uyarı, onu tetikleyen ölçümlerin HEPSİ iptal edildiyse kapanır (READING_VOIDED).
+    Hâlâ geçerli bir tetikleyici ölçüm varsa (ör. aynı kural 3 kez tetiklendi, biri iptal
+    edildi) uyarı açık kalır: gerçek bir yüksek değer gizlenmez. Kapatan kişi olarak
+    ölçümü iptal eden kullanıcı yazılır (chk_al_resolved). Kapanış AuditLogs'a yazılır;
+    ölçüm değeri yazılmaz (BR-31).
+    """
+    alerts = db.execute(
+        text(
+            """
+            SELECT alert_id, triggering_reading_id, evidence_reading_ids FROM Alerts
+            WHERE patient_id = :pid AND status <> 'RESOLVED'
+              AND (triggering_reading_id = :rid OR JSON_CONTAINS(evidence_reading_ids, CAST(:rid AS JSON)))
+            FOR UPDATE
+            """
+        ),
+        {"pid": patient_id, "rid": reading_id},
+    ).mappings().all()
+
+    closed = 0
+    for a in alerts:
+        ev = a["evidence_reading_ids"]
+        ids = json.loads(ev) if isinstance(ev, (str, bytes)) else (ev or [])
+        if a["triggering_reading_id"] is not None and a["triggering_reading_id"] not in ids:
+            ids.append(a["triggering_reading_id"])
+        still_valid = db.execute(
+            text("SELECT COUNT(*) FROM HealthReadings WHERE reading_id IN :ids AND status <> 'VOIDED'")
+            .bindparams(bindparam("ids", expanding=True)),
+            {"ids": ids},
+        ).scalar()
+        if still_valid:
+            continue
+        db.execute(
+            text(
+                """
+                UPDATE Alerts SET status = 'RESOLVED', resolution_action = 'READING_VOIDED',
+                       reviewed_by_user_id = :uid, reviewed_at = UTC_TIMESTAMP(),
+                       review_note = 'Uyarıyı oluşturan ölçüm iptal edildi; uyarı sistem tarafından kapatıldı.'
+                WHERE alert_id = :aid
+                """
+            ),
+            {"uid": user_id, "aid": a["alert_id"]},
+        )
+        log_action(
+            db, "ALERT_RESOLVED", "SUCCESS", user_id=user_id, patient_id=patient_id,
+            entity_type="Alerts", entity_id=a["alert_id"],
+            ip_address=request.client.host if request.client else None,
+            details="tetikleyen ölçüm iptal edildi (READING_VOIDED)",
+        )
+        closed += 1
+    return closed
