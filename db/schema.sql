@@ -43,6 +43,8 @@ CREATE TABLE Users (
   locked_until       DATETIME     NULL,
   created_at         DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   last_login_at      DATETIME     NULL,
+  -- Proje 3 (CR-07): yönetici geçici şifre verince 1 olur; kullanıcı ilk girişte şifresini değiştirir.
+  must_change_password TINYINT(1) NOT NULL DEFAULT 0,
   CONSTRAINT fk_users_role FOREIGN KEY (role_id) REFERENCES Roles(role_id)
 ) ENGINE=InnoDB;
 
@@ -71,6 +73,35 @@ CREATE TABLE Doctors (
   specialty   VARCHAR(80) NOT NULL,
   institution VARCHAR(120) NULL,
   CONSTRAINT fk_doctors_user FOREIGN KEY (user_id) REFERENCES Users(user_id)
+) ENGINE=InnoDB;
+
+-- Proje 3 (CR-11): hasta yakınını 6 haneli davet koduyla ekler.
+-- Kod 24 saat geçerli ve tek kullanımlıktır; hasta süresi dolmadan iptal edebilir.
+-- İzinleri kodu oluştururken hasta seçer; hepsi varsayılan olarak kapalıdır.
+-- EKG izni yoktur (CR-11). Kod kullanılınca PatientAssignments'a CAREGIVER ataması yazılır.
+DROP TABLE IF EXISTS CaregiverInvites;  -- başka tablo buna bağlı değil; yeniden kurulumda silinir
+CREATE TABLE CaregiverInvites (
+  invite_id          INT AUTO_INCREMENT PRIMARY KEY,
+  patient_id         INT NOT NULL,
+  code               CHAR(6) NOT NULL,                 -- 6 haneli sayı
+  can_view_readings  TINYINT(1) NOT NULL DEFAULT 0,
+  can_view_labs      TINYINT(1) NOT NULL DEFAULT 0,
+  can_receive_alerts TINYINT(1) NOT NULL DEFAULT 0,
+  can_enter_readings TINYINT(1) NOT NULL DEFAULT 0,
+  status             ENUM('ACTIVE','USED','CANCELLED') NOT NULL DEFAULT 'ACTIVE',  -- süresi dolan: expires_at geçmiş ACTIVE
+  created_at         DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  expires_at         DATETIME NOT NULL,
+  used_at            DATETIME NULL,
+  used_by_user_id    INT NULL,                         -- kodu kullanan yakın
+  cancelled_at       DATETIME NULL,
+  CONSTRAINT fk_ci_patient FOREIGN KEY (patient_id)      REFERENCES Patients(patient_id),
+  CONSTRAINT fk_ci_user    FOREIGN KEY (used_by_user_id) REFERENCES Users(user_id),
+  CONSTRAINT chk_ci_code   CHECK (code REGEXP '^[0-9]{6}$'),
+  CONSTRAINT chk_ci_expiry CHECK (expires_at > created_at AND expires_at <= created_at + INTERVAL 24 HOUR),
+  CONSTRAINT chk_ci_used   CHECK ((status = 'USED') = (used_at IS NOT NULL) AND (used_at IS NULL) = (used_by_user_id IS NULL)),
+  CONSTRAINT chk_ci_cancel CHECK ((status = 'CANCELLED') = (cancelled_at IS NOT NULL)),
+  INDEX idx_ci_code_status (code, status),
+  INDEX idx_ci_patient_status (patient_id, status)
 ) ENGINE=InnoDB;
 
 -- 5) PatientAssignments (Hasta <-> Doktor/Bakıcı M:N + bakıcı izinleri)
