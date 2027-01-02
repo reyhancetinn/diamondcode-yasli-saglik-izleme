@@ -2,8 +2,10 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import {
   ApiError, apiGet, apiPost,
   type AccessiblePatient, type AlertRule, type AlertSeverity, type ReadingType, type RuleApproval, type RuleKind,
+  type RuleTemplate,
 } from '../api/client'
 import { RULE_STATUS_LABEL, SEVERITY_LABEL, formatTime } from '../api/alertLabels'
+import { describeThreshold, loosenedSystemRule } from '../api/ruleLooseness'
 import { READING_LABELS, READING_ORDER } from '../api/readingTypes'
 import { useAuth } from '../auth/AuthContext'
 
@@ -14,6 +16,10 @@ import { useAuth } from '../auth/AuthContext'
 // Sürümleme (FR-27, BR-16): aktif kural düzenlenmez; "Değiştir" yeni bir taslak sürüm açar.
 // Yeni sürüm aktifleşince eski sürüm otomatik olarak kullanımdan kalkar.
 // Yönetici (FR-27, BR-26 "O, devre dışı bırakma"): kuralları görür ve yalnızca devre dışı bırakır.
+// Proje 3 (CR-10, D7, D8):
+// - Genel kurallar sistem eşiğidir: doktor görür ama değiştiremez (düğme yok, backend 403).
+// - Doktor yalnızca atandığı hastaya sınır yazar; hazır şablon yapıyı doldurur, değeri ve kaynağı doktor girer.
+// - "Kaynakla onayla ve yayınla" tek adımdır; arka planda Taslak -> Klinik onay -> Aktif aynen kaydedilir.
 
 const OPERATORS = ['>=', '>', '<=', '<'] as const
 const OPERATOR_TEXT: Record<string, string> = { '>=': '≥', '>': '>', '<=': '≤', '<': '<' }
@@ -115,6 +121,10 @@ export default function RulesPage({ patientId: fixedPatientId }: { patientId?: n
   const [severity, setSeverity] = useState<AlertSeverity>('WARNING')
   const [patientId, setPatientId] = useState(fixedPatientId ? String(fixedPatientId) : '')
   const [formErrors, setFormErrors] = useState<Record<string, string>>({})
+  const [templates, setTemplates] = useState<RuleTemplate[]>([])
+  const [templateHint, setTemplateHint] = useState<string | null>(null)
+  const [publishNow, setPublishNow] = useState(true)
+  const [newSource, setNewSource] = useState('')
   const [saving, setSaving] = useState(false)
 
   const load = useCallback(() => {
@@ -129,11 +139,32 @@ export default function RulesPage({ patientId: fixedPatientId }: { patientId?: n
 
   useEffect(load, [load])
   useEffect(() => {
-    apiGet<AccessiblePatient[]>('/patients/accessible').then(setPatients).catch(() => setPatients([]))
-  }, [])
+    apiGet<AccessiblePatient[]>('/patients/accessible')
+      .then((list) => {
+        setPatients(list)
+        // Proje 3: genel kural yazılamaz; form her zaman bir hasta için açılır.
+        if (!fixedPatientId && list[0]) setPatientId((cur) => cur || String(list[0].patient_id))
+      })
+      .catch(() => setPatients([]))
+    if (!isAdmin) apiGet<RuleTemplate[]>('/rules/templates').then(setTemplates).catch(() => setTemplates([]))
+  }, [fixedPatientId, isAdmin])
+
+  function applyTemplate(t: RuleTemplate) {
+    setName(t.title)
+    setReadingType(t.reading_type)
+    setKind(t.rule_kind)
+    if (t.operator) setOperator(t.operator)
+    setField(t.field && t.field !== 'primary' ? t.field : 'primary')
+    if (t.n) setN(String(t.n))
+    if (t.direction) setDirection(t.direction)
+    setSeverity(t.severity)
+    setValue('')
+    setTemplateHint(t.hint)
+    setFormErrors({})
+  }
 
   function patientName(id: number | null) {
-    if (id == null) return 'Tüm hastalar (genel kural)'
+    if (id == null) return 'Tüm hastalar (sistem eşiği)'
     return patients.find((p) => p.patient_id === id)?.full_name ?? `Hasta #${id}`
   }
 
@@ -175,7 +206,24 @@ export default function RulesPage({ patientId: fixedPatientId }: { patientId?: n
       setSourceError('Kaynak bilgisi zorunludur (en az 3 karakter).')
       return
     }
-    change(rule, 'validate', { source_reference: source.trim() })
+    // Proje 3: "Kaynakla onayla ve yayınla" (tek adım; arka planda onay + aktifleştirme)
+    publish(rule, source.trim())
+  }
+
+  async function publish(rule: AlertRule, src: string) {
+    setBusyId(rule.rule_id)
+    setError(null)
+    setNotice(null)
+    try {
+      await apiPost<AlertRule>(`/rules/${rule.rule_id}/publish`, { source_reference: src })
+      load()
+      setNotice('Kural onaylandı ve yayında. Bundan sonraki ölçümler bu kurala göre değerlendirilecek.')
+      setValidatingId(null)
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Kural yayınlanamadı.')
+    } finally {
+      setBusyId(null)
+    }
   }
 
   async function submitCreate(e: FormEvent) {
@@ -193,6 +241,8 @@ export default function RulesPage({ patientId: fixedPatientId }: { patientId?: n
       params = { n: k, direction }
     }
     if (readingType === 'BP' && field !== 'primary') params.field = field
+    if (!patientId) errs.patient = 'Kuralın uygulanacağı hastayı seçin.'
+    if (publishNow && newSource.trim().length < 3) errs.source = 'Yayınlamak için klinik kaynak zorunludur (en az 3 karakter).'
     setFormErrors(errs)
     if (Object.keys(errs).length > 0) return
 
@@ -206,13 +256,18 @@ export default function RulesPage({ patientId: fixedPatientId }: { patientId?: n
         rule_kind: kind,
         condition_params: params,
         severity,
-        patient_id: patientId ? Number(patientId) : null,
+        patient_id: Number(patientId),
+        publish_source_reference: publishNow ? newSource.trim() : null,
       })
-      setNotice(`"${created.name}" taslak olarak kaydedildi. Uyarı üretmesi için önce klinik onay verin, sonra aktifleştirin.`)
+      setNotice(created.approval_status === 'ACTIVE'
+        ? `"${created.name}" onaylandı ve yayında.`
+        : `"${created.name}" taslak olarak kaydedildi. Uyarı üretmesi için “Kaynakla onayla ve yayınla”ya basın.`)
       setShowForm(false)
       setName('')
       setValue('')
-      if (statusFilter === 'ALL' || statusFilter === 'DRAFT') setRules((list) => [created, ...(list ?? [])])
+      setNewSource('')
+      setTemplateHint(null)
+      load()
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Kural kaydedilemedi.')
     } finally {
@@ -231,14 +286,28 @@ export default function RulesPage({ patientId: fixedPatientId }: { patientId?: n
         )}
       </div>
       <p className="muted">
-        Kural sırası: <strong>Taslak</strong> → <strong>Klinik onay</strong> (kaynak zorunlu) → <strong>Aktif</strong>.
+        <strong>Sistem eşikleri</strong> herkese uygulanır ve değiştirilemez. Hastanıza özel sınırı kaynağıyla
+        yazıp tek adımda yayınlayabilirsiniz (arka planda Taslak → Klinik onay → Aktif kaydedilir).
         Yalnızca aktif kurallar uyarı üretir.
         {isAdmin && ' Yönetici olarak kuralları görebilir ve gerekirse devre dışı bırakabilirsiniz; kural yazma ve onaylama doktordadır.'}
       </p>
 
       {showForm && (
         <form className="form-card rule-form card" onSubmit={submitCreate} noValidate>
-          <h2>Yeni kural</h2>
+          <h2>Yeni hasta sınırı</h2>
+          {templates.length > 0 && (
+            <>
+              <p className="hint">Hazır şablondan başlayın (değeri ve kaynağı siz girersiniz):</p>
+              <div className="template-chips">
+                {templates.map((t) => (
+                  <button key={t.key} type="button" className="btn btn-light btn-small" onClick={() => applyTemplate(t)}>
+                    {t.title}
+                  </button>
+                ))}
+              </div>
+              {templateHint && <p className="alert alert-ok">{templateHint}</p>}
+            </>
+          )}
           <label htmlFor="rule-name">Kural adı</label>
           <input id="rule-name" value={name} maxLength={100} onChange={(e) => setName(e.target.value)}
             placeholder="Kan şekeri çok yüksek" aria-invalid={!!formErrors.name} />
@@ -304,6 +373,18 @@ export default function RulesPage({ patientId: fixedPatientId }: { patientId?: n
             </div>
           )}
           {formErrors.value && <p className="field-error">{formErrors.value}</p>}
+          {kind === 'THRESHOLD' && (() => {
+            // Proje 3 (K5): izin verilir ama doktor bilerek yazsın
+            const sys = loosenedSystemRule(rules, readingType, {
+              operator, value: Number(value.replace(',', '.')), field: readingType === 'BP' ? field : undefined,
+            })
+            return sys && value.trim() !== '' ? (
+              <p className="alert alert-warn" role="status">
+                Bu sınır sistem eşiğinden ({describeThreshold(sys)}) daha gevşek. Yayınlanırsa bu hasta için
+                “{sys.name}” çalışmaz; uyarı ancak sizin sınırınız aşılınca gelir.
+              </p>
+            ) : null
+          })()}
           {formErrors.n && <p className="field-error">{formErrors.n}</p>}
 
           <label htmlFor="rule-sev">Önem</label>
@@ -313,15 +394,35 @@ export default function RulesPage({ patientId: fixedPatientId }: { patientId?: n
             <option value="URGENT">{SEVERITY_LABEL.URGENT}</option>
           </select>
 
-          <label htmlFor="rule-patient">Kimin için?</label>
-          <select id="rule-patient" value={patientId} onChange={(e) => setPatientId(e.target.value)}>
-            <option value="">Tüm hastalar (genel kural)</option>
-            {patients.map((p) => <option key={p.patient_id} value={p.patient_id}>{p.full_name}</option>)}
-          </select>
-          <p className="hint">Hastaya özel kuralı yalnızca o hastaya atanmış doktor yönetir.</p>
+          {!fixedPatientId && (
+            <>
+              <label htmlFor="rule-patient">Hangi hasta için?</label>
+              <select id="rule-patient" value={patientId} onChange={(e) => setPatientId(e.target.value)}
+                aria-invalid={!!formErrors.patient}>
+                {patients.map((p) => <option key={p.patient_id} value={p.patient_id}>{p.full_name}</option>)}
+              </select>
+              {formErrors.patient && <p className="field-error">{formErrors.patient}</p>}
+              <p className="hint">Genel eşikler sistem kuralıdır; siz yalnızca atandığınız hastaya sınır yazarsınız.</p>
+            </>
+          )}
+
+          <label className="radio">
+            <input type="checkbox" checked={publishNow} onChange={(e) => setPublishNow(e.target.checked)} />
+            Kaynakla onayla ve hemen yayınla
+          </label>
+          {publishNow && (
+            <>
+              <label htmlFor="rule-src">Klinik kaynak (zorunlu)</label>
+              <input id="rule-src" value={newSource} maxLength={300} onChange={(e) => setNewSource(e.target.value)}
+                placeholder="Örn. hekim değerlendirmesi, 01.01.2027" aria-invalid={!!formErrors.source} />
+              {formErrors.source && <p className="field-error">{formErrors.source}</p>}
+            </>
+          )}
 
           <div className="card-actions">
-            <button type="submit" className="btn btn-primary" disabled={saving}>Taslak olarak kaydet</button>
+            <button type="submit" className="btn btn-primary" disabled={saving}>
+              {publishNow ? 'Kaydet ve yayınla' : 'Taslak olarak kaydet'}
+            </button>
             <button type="button" className="btn btn-light" onClick={() => setShowForm(false)}>Vazgeç</button>
           </div>
         </form>
@@ -347,6 +448,12 @@ export default function RulesPage({ patientId: fixedPatientId }: { patientId?: n
             <div className="alert-top">
               <span className={`badge rule-badge-${r.approval_status.toLowerCase()}`}>{RULE_STATUS_LABEL[r.approval_status]}</span>
               <span className={`badge sev-badge-${r.severity.toLowerCase()}`}>{SEVERITY_LABEL[r.severity]}</span>
+              {r.is_system && <span className="badge badge-status">Sistem eşiği</span>}
+              {r.loosens_system_rule_id && (
+                <span className="badge badge-warn" title="Bu hasta için aynı yöndeki sistem eşiği çalışmaz">
+                  Sistem eşiğinden gevşek
+                </span>
+              )}
             </div>
             <h3>
               {r.name} <span className="hint">· Sürüm {r.version}</span>
@@ -423,16 +530,18 @@ export default function RulesPage({ patientId: fixedPatientId }: { patientId?: n
                   onChange={(e) => { setSource(e.target.value); setSourceError(null) }} />
                 {sourceError && <p className="field-error">{sourceError}</p>}
                 <div className="card-actions">
-                  <button type="submit" className="btn btn-primary btn-small" disabled={busyId === r.rule_id}>Onayla</button>
+                  <button type="submit" className="btn btn-primary btn-small" disabled={busyId === r.rule_id}>Onayla ve yayınla</button>
                   <button type="button" className="btn btn-light btn-small" onClick={() => setValidatingId(null)}>Vazgeç</button>
                 </div>
               </form>
+            ) : r.is_system && !isAdmin ? (
+              <p className="hint">Sistem eşiği · tüm hastalara uygulanır, doktorlar değiştiremez.</p>
             ) : (
               <div className="card-actions">
                 {!isAdmin && r.approval_status === 'DRAFT' && (
                   <button type="button" className="btn btn-primary btn-small" disabled={busyId === r.rule_id}
                     onClick={() => { setValidatingId(r.rule_id); setSource(''); setSourceError(null) }}>
-                    Klinik onay ver
+                    Kaynakla onayla ve yayınla
                   </button>
                 )}
                 {!isAdmin && r.approval_status === 'CLINICALLY_VALIDATED' && (

@@ -302,7 +302,7 @@ def test_doctor_updates_specialty_but_not_license(client, auth_header):
 def _rule(client, h, name="srs-surum"):
     r = client.post("/api/rules", headers=h, json={"name": name, "reading_type": "GLUCOSE", "rule_kind": "THRESHOLD",
                                                     "condition_params": {"operator": ">=", "value": 250},
-                                                    "severity": "WARNING"})
+                                                    "severity": "WARNING", "patient_id": 1})  # Proje 3: CR-10
     rid = r.json()["rule_id"]
     client.post(f"/api/rules/{rid}/validate", headers=h, json={"source_reference": "test"})
     client.post(f"/api/rules/{rid}/activate", headers=h)

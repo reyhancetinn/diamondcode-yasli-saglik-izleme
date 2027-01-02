@@ -14,6 +14,9 @@ Kurallar (SRS FR-10, FR-12, BR-26; Diamond Code notu):
 - Yönetici bu ekranda yalnızca ad / e-posta görür, sağlık verisi görmez (BR-27).
 - Atama işlemleri AuditLogs'a yazılır (ASSIGNMENT_CREATED, ASSIGNMENT_ENDED).
 - Bakıcı izinleri bu modülün işi değildir (onları hasta verir, DC-16).
+- Proje 3 (CR-05): her hastanın tek sorumlu doktoru vardır. Yönetici yeni doktor atarsa
+  önceki doktorun ataması otomatik sonlanır. Olağan yol hastanın takip talebidir
+  (doctor_requests.py); yönetici ataması istisnai durumlar içindir.
 """
 from datetime import date
 
@@ -25,6 +28,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import CurrentUser, Role, require_role
 from app.db.session import get_db
 from app.services.audit import log_action
+from app.services.responsible_doctor import make_responsible, release_reviews_of_ended_doctor
 
 router = APIRouter(prefix="/admin/assignments", tags=["admin"])
 
@@ -175,39 +179,9 @@ def create_assignment(
     if active:
         raise HTTPException(status.HTTP_409_CONFLICT, "Bu doktor bu hastaya zaten atanmış.")
 
-    # Aynı gün sonlandırılıp yeniden atanırsa UNIQUE(patient, assignee, type, start_date)
-    # çakışır; o durumda bugünkü kaydı yeniden etkinleştiririz.
-    today_row = db.execute(
-        text("""SELECT assignment_id FROM PatientAssignments WHERE patient_id = :pid
-                AND assignee_user_id = :uid AND assignment_type = 'DOCTOR' AND start_date = UTC_DATE()"""),
-        {"pid": body.patient_id, "uid": body.doctor_user_id},
-    ).first()
-    if today_row:
-        assignment_id = today_row[0]
-        db.execute(
-            text("""UPDATE PatientAssignments SET status = 'ACTIVE', end_date = NULL,
-                    granted_by_user_id = :admin WHERE assignment_id = :id"""),
-            {"admin": admin.user_id, "id": assignment_id},
-        )
-    else:
-        assignment_id = db.execute(
-            text(
-                """
-                INSERT INTO PatientAssignments
-                    (patient_id, assignee_user_id, granted_by_user_id, assignment_type,
-                     can_view_readings, can_view_ecg, can_view_labs, can_receive_alerts,
-                     can_enter_readings, status, start_date)
-                VALUES (:pid, :uid, :admin, 'DOCTOR', 1, 1, 1, 1, 0, 'ACTIVE', UTC_DATE())
-                """
-            ),
-            {"pid": body.patient_id, "uid": body.doctor_user_id, "admin": admin.user_id},
-        ).lastrowid
-
-    log_action(
-        db, "ASSIGNMENT_CREATED", "SUCCESS", user_id=admin.user_id, patient_id=body.patient_id,
-        entity_type="PatientAssignments", entity_id=assignment_id, ip_address=_ip(request),
-        details=f"doktor user_id={body.doctor_user_id}",
-    )
+    # Proje 3 (CR-05): hastanın tek sorumlu doktoru olur; varsa önceki atama sonlandırılır.
+    assignment_id = make_responsible(db, body.patient_id, body.doctor_user_id, admin.user_id,
+                                     ip=_ip(request), reason="yönetici ataması")
     db.commit()
     return _load(db, assignment_id)
 
@@ -239,5 +213,8 @@ def end_assignment(
         entity_type="PatientAssignments", entity_id=assignment_id, ip_address=_ip(request),
         details=f"doktor user_id={row['assignee_user_id']}",
     )
+    # Proje 3: doktorun ele aldığı uyarılar kimsede kalmasın (responsible_doctor.py)
+    release_reviews_of_ended_doctor(db, row["patient_id"], row["assignee_user_id"], by_user_id=admin.user_id,
+                                    ip=_ip(request), reason="yönetici atamayı sonlandırdı")
     db.commit()
     return _load(db, assignment_id)

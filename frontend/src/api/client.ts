@@ -311,6 +311,22 @@ export type AlertRule = {
   approved_by_name: string | null
   created_at: string
   approved_at: string | null
+  is_system: boolean // Proje 3 (CR-10): genel kural = sistem eşiği, doktor değiştiremez
+  loosens_system_rule_id: number | null // Proje 3 (K5): aynı yöndeki sistem eşiğinden gevşekse o kural
+}
+
+// Proje 3 (D8): hazır kural şablonu; eşik değeri ve kaynak doktordan gelir
+export type RuleTemplate = {
+  key: string
+  title: string
+  reading_type: ReadingType
+  rule_kind: RuleKind
+  operator: string | null
+  field: string | null
+  n: number | null
+  direction: string | null
+  severity: AlertSeverity
+  hint: string
 }
 
 export type RuleCreate = {
@@ -478,5 +494,48 @@ export type PatientFileData = {
     can_view_labs: boolean
     can_receive_alerts: boolean
     can_enter_readings: boolean
+  }[]
+}
+
+// ---------------------------------------------------------------- doktor seçimi (Proje 3: CR-05, CR-06)
+export type FollowUpArea = 'DIYABET' | 'HIPERTANSIYON' | 'KALP' | 'GENEL'
+export type DoctorRequestStatus = 'PENDING' | 'ACCEPTED' | 'REJECTED' | 'CANCELLED'
+
+export type DoctorRequest = {
+  request_id: number
+  patient_id: number
+  patient_name: string
+  patient_age: number
+  doctor_user_id: number
+  doctor_name: string
+  specialty: string | null
+  follow_up_area: FollowUpArea | null
+  follow_up_area_label: string | null
+  patient_note: string | null
+  status: DoctorRequestStatus
+  response_note: string | null
+  created_at: string
+  responded_at: string | null
+}
+
+export type DoctorChooseOptions = {
+  follow_up_area: FollowUpArea | null
+  areas: { code: FollowUpArea; label: string; specialties: string[] }[]
+  current_doctor: {
+    doctor_user_id: number
+    full_name: string
+    specialty: string | null
+    institution: string | null
+    phone: string | null
+    since: string
+  } | null
+  pending_request: DoctorRequest | null
+  last_answer: DoctorRequest | null
+  doctors: {
+    doctor_user_id: number
+    full_name: string
+    specialty: string
+    institution: string | null
+    matches_area: boolean
   }[]
 }

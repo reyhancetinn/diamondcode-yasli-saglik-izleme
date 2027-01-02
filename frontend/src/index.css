@@ -363,5 +363,11 @@ form.form-card .radio-group > label:not(.radio):not(.checkbox) { flex: 1 1 10rem
 .link-button { background: none; border: 0; padding: 0; cursor: pointer; font: inherit; text-align: left; }
 .data-table tr.row-out td { background: #fdf3f3; }
 
+/* ---- Proje 3: Doktorum ve takip talepleri (CR-05, CR-06) ---- */
+.doctor-card { max-width: 560px; margin-bottom: 1rem; }
+.doctor-name { font-size: 1.35rem; font-weight: 700; margin: .25rem 0; }
+.request-form { display: grid; gap: .4rem; margin-top: .5rem; }
+.request-form textarea { width: 100%; }
+.template-chips { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .5rem; }
 /* İ-7: profildeki şifre değiştirme bölümü, profil formundan ayrı dursun */
 .change-password { margin-top: 2.5rem; padding-top: 1.5rem; border-top: 1px solid #d5dde3; }

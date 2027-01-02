@@ -11,6 +11,7 @@ export const MENU: Record<Role, MenuItem[]> = {
     { to: '/olcumler', label: 'Ölçüm gir' },
     { to: '/uyarilar', label: 'Uyarılarım', badge: true },
     { to: '/laboratuvar', label: 'Tahlillerim' },
+    { to: '/doktorum', label: 'Doktorum' }, // CR-05: hasta doktorunu seçer (Elif)
     { to: '/bakicilarim', label: 'Yakınlarım' },
     { to: '/profil', label: 'Profil' },
   ],

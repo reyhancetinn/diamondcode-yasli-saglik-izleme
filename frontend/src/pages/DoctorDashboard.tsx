@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ApiError, apiGet, type DoctorDashboardData } from '../api/client'
 import { num, refText } from '../api/labFormat'
+import DoctorRequestsPanel from '../components/DoctorRequestsPanel'
 import { LastValues } from '../components/LastValues'
 
 // G2: Doktor paneli (FR-41, FR-42). Yalnızca doktora atanmış hastalar listelenir.
@@ -12,11 +13,12 @@ export default function DoctorDashboard() {
   const [data, setData] = useState<DoctorDashboardData | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
+  const load = useCallback(() => {
     apiGet<DoctorDashboardData>('/doctor/dashboard')
       .then(setData)
       .catch((err) => setError(err instanceof ApiError ? err.message : 'Panel yüklenemedi.'))
   }, [])
+  useEffect(load, [load])
 
   if (error) return <p className="alert alert-error" role="alert">{error}</p>
   if (!data) return <p>Yükleniyor…</p>
@@ -49,9 +51,12 @@ export default function DoctorDashboard() {
         </Link>
       </div>
 
+      {/* Proje 3 (CR-05): hastaların takip talepleri */}
+      <DoctorRequestsPanel onAccepted={load} />
+
       <h2>Hastalarım</h2>
       {data.patients.length === 0 && (
-        <p className="alert alert-ok">Size atanmış hasta yok. Atamayı yönetici yapar.</p>
+        <p className="alert alert-ok">Henüz hastanız yok. Hastalar sizi “Doktorum” sayfasından seçip takip talebi gönderir.</p>
       )}
       <div className="card-grid">
         {data.patients.map((p) => (
