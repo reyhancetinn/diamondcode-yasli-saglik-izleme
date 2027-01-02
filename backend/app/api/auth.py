@@ -5,6 +5,7 @@ POST /api/auth/login     -> e-posta + şifre ile giriş, JWT döner (FR-04, FR-0
 GET  /api/auth/me        -> giriş yapmış kullanıcının bilgisi
 POST /api/auth/password-reset/request -> sıfırlama bağlantısı iste (FR-04)
 POST /api/auth/password-reset/confirm -> bağlantıdaki belirteçle yeni şifre belirle
+POST /api/auth/change-password        -> giriş yapmış kullanıcı kendi şifresini değiştirir (İ-7)
 
 Müşteri (Diamond Code) kararları:
 - Rol bir "talep"tir; yönetici onayında doğrulanır. YONETICI kayıtta seçilemez.
@@ -401,3 +402,44 @@ def password_reset_confirm(body: ResetConfirm, request: Request, db: Session = D
                ip_address=_client_ip(request))
     db.commit()
     return RegisterResponse(user_id=user_id, message="Şifreniz güncellendi. Yeni şifrenizle giriş yapabilirsiniz.")
+
+
+# ---------------------------------------------------------------- şifre değiştirme (İ-7)
+class PasswordChange(BaseModel):
+    current_password: str = Field(max_length=72)
+    new_password: str = Field(max_length=72)
+
+    @field_validator("new_password")
+    @classmethod
+    def _rules(cls, v: str) -> str:
+        return check_password_rules(v)
+
+
+@router.post("/change-password", response_model=RegisterResponse)
+def change_password(
+    body: PasswordChange,
+    request: Request,
+    user: CurrentUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Giriş yapmış kullanıcı kendi şifresini değiştirir (İ-7). Mevcut şifre doğru olmalıdır."""
+    ip = _client_ip(request)
+    current_hash = db.execute(
+        text("SELECT password_hash FROM Users WHERE user_id = :id"), {"id": user.user_id}
+    ).scalar()
+    if not verify_password(body.current_password, current_hash or ""):
+        log_action(db, "PASSWORD_CHANGE", "DENIED", user_id=user.user_id, entity_type="Users",
+                   entity_id=user.user_id, ip_address=ip, details="mevcut şifre yanlış")
+        db.commit()
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Mevcut şifreniz yanlış.")
+    if body.new_password == body.current_password:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Yeni şifre mevcut şifrenizle aynı olamaz.")
+
+    db.execute(
+        text("UPDATE Users SET password_hash = :h WHERE user_id = :id"),
+        {"h": hash_password(body.new_password), "id": user.user_id},
+    )
+    log_action(db, "PASSWORD_CHANGE", "SUCCESS", user_id=user.user_id, entity_type="Users",
+               entity_id=user.user_id, ip_address=ip)
+    db.commit()
+    return RegisterResponse(user_id=user.user_id, message="Şifreniz değiştirildi.")

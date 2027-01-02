@@ -372,3 +372,7 @@ form.form-card .radio-group > label:not(.radio):not(.checkbox) { flex: 1 1 10rem
 }
 .session-warning p { margin: 0; }
 .session-warning-actions { display: flex; gap: 0.5rem; }
+
+
+/* İ-7: profildeki şifre değiştirme bölümü, profil formundan ayrı dursun */
+.change-password { margin-top: 2.5rem; padding-top: 1.5rem; border-top: 1px solid #d5dde3; }

@@ -155,6 +155,9 @@ Yönerge Bölüm 5 ("Test, Hata Takibi ve Müşteri Kabulü") ve rapor bölüm 8
 | TC-111 | Doktor veya yönetici "Beni hatırla"yı işaretleyip giriş yapar | İşaret yok sayılır; oturum 15 dk hareketsizlikte kapanır | ⚠️ 🔒 | FR-05, CR-09 | `test_auth.py::test_remember_me_is_ignored_for_doctor_and_admin` | CR-09 | Başarılı |
 | TC-112 | Kullanıcı sayfayı açık bırakıp hiçbir şey yapmaz (uyarı rozeti 30 sn'de bir yenilenir) | Arka plan yenilemesi oturumu uzatmaz; kapanmadan 1 dk önce "Oturumunuz 1 dakika içinde kapanacak" uyarısı çıkar; "Devam et" süreyi baştan başlatır; bir şey yapılmazsa giriş sayfası "Oturumunuz sona erdi" ile açılır | ✅ | FR-05, CR-09 | `test_auth.py::test_background_refresh_does_not_extend_session` + tarayıcıda deneme (Playwright, oturum süresi 2 dk'ya indirilerek) | CR-09 | Başarılı |
 
+
+| TC-114 | Kullanıcı Profil'de mevcut şifresini ve kurallara uygun yeni şifresini girip "Şifreyi değiştir"e basar; ayrıca yanlış mevcut şifre, kısa şifre, aynı şifre ve girişsiz istek denenir | Şifre değişir, eski şifreyle giriş yapılamaz, denetim kaydına PASSWORD_CHANGE yazılır; yanlış mevcut şifre 400 (DENIED kaydı), kural dışı/aynı şifre 422, girişsiz 401 | ✅ ⚠️ 🔒 | FR-04, BR-26 | `test_auth.py::test_user_changes_own_password`, `::test_change_password_needs_correct_current_password`, `::test_change_password_rules_and_same_password`, `::test_change_password_requires_login` + tarayıcı | İ-7 | Başarılı |
+
 > **Kural motoru kod kapsamı (NFR-28):** `app/services/rule_engine.py` için %98 (hedef ≥ %80).
 
 ---
