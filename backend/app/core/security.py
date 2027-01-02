@@ -83,15 +83,16 @@ def _hash_fingerprint(password_hash: str) -> str:
     return hashlib.sha256(password_hash.encode("utf-8")).hexdigest()[:24]
 
 
-def create_reset_token(user_id: int, password_hash: str) -> str:
-    """30 dk geçerli, tek kullanımlık şifre sıfırlama belirteci."""
+def create_reset_token(user_id: int, password_hash: str, minutes: int | None = None) -> str:
+    """Tek kullanımlık şifre sıfırlama belirteci. Varsayılan 30 dk (FR-04); yöneticinin
+    oluşturduğu bağlantı daha uzun geçerli olabilir (CR-07)."""
     now = datetime.now(timezone.utc)
     payload = {
         "sub": str(user_id),
         "purpose": _RESET_PURPOSE,
         "fp": _hash_fingerprint(password_hash),
         "iat": now,
-        "exp": now + timedelta(minutes=settings.PASSWORD_RESET_MIN),
+        "exp": now + timedelta(minutes=settings.PASSWORD_RESET_MIN if minutes is None else minutes),
     }
     return jwt.encode(payload, settings.JWT_SECRET, algorithm=JWT_ALGORITHM)
 

@@ -363,5 +363,14 @@ form.form-card .radio-group > label:not(.radio):not(.checkbox) { flex: 1 1 10rem
 .link-button { background: none; border: 0; padding: 0; cursor: pointer; font: inherit; text-align: left; }
 .data-table tr.row-out td { background: #fdf3f3; }
 
+/* CR-07: Kullanıcılar ekranındaki askıya alma ve sıfırlama bağlantısı panelleri */
+.admin-panel { display: flex; flex-direction: column; gap: 0.75rem; margin: 1rem 0; max-width: 44rem; }
+.admin-panel h2 { margin: 0; font-size: 1.2rem; }
+.admin-panel p { margin: 0; }
+.admin-panel label { display: flex; flex-direction: column; gap: 0.3rem; font-weight: 600; }
+.admin-panel input, .admin-panel select { font: inherit; padding: 0.5rem; min-height: 44px; }
+.admin-panel-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+
+
 /* İ-7: profildeki şifre değiştirme bölümü, profil formundan ayrı dursun */
 .change-password { margin-top: 2.5rem; padding-top: 1.5rem; border-top: 1px solid #d5dde3; }

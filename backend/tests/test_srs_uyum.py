@@ -412,9 +412,8 @@ def test_suspend_ends_session_and_blocks_login_then_reactivate(client, db, auth_
     assert "ACCOUNT_SUSPENDED" in actions and "ACCOUNT_REACTIVATED" in actions
 
 
-def test_admin_cannot_suspend_or_change_own_account(client, auth_header):
+def test_admin_cannot_suspend_own_account(client, auth_header):
     assert client.post("/api/admin/users/1/suspend", headers=auth_header(ADMIN)).status_code == 409
-    assert client.post("/api/admin/users/1/role", headers=auth_header(ADMIN), json={"role": "HASTA"}).status_code == 409
 
 
 def test_reactivate_only_suspended(client, auth_header):
@@ -422,40 +421,111 @@ def test_reactivate_only_suspended(client, auth_header):
     assert client.post("/api/admin/users/3/reactivate", headers=auth_header(ADMIN)).status_code == 409  # aktif
 
 
-def test_role_change_rules(client, db, auth_header):
-    h = auth_header(ADMIN)
-    # Bakıcının aktif ataması var -> önce sonlandırılmalı
-    r = client.post("/api/admin/users/4/role", headers=h, json={"role": "YONETICI"})
-    assert r.status_code == 409 and "atama" in r.json()["detail"]
-    # Atanmamış doktor (user 5) -> hasta bilgisi yok, hasta yapılamaz
-    r = client.post("/api/admin/users/5/role", headers=h, json={"role": "HASTA"})
-    assert r.status_code == 409 and "hasta bilgileri" in r.json()["detail"]
-    # Atanmamış doktor -> bakıcı olabilir
-    r = client.post("/api/admin/users/5/role", headers=h, json={"role": "BAKICI"})
-    assert r.status_code == 200 and r.json()["role"] == "BAKICI"
-    assert db.execute(text("SELECT details FROM AuditLogs WHERE action_type='ROLE_CHANGED' AND entity_id=5")).scalar() == "DOKTOR -> BAKICI"
-    # Yeni rol hemen geçerli: artık kural ekranına giremez
-    assert client.get("/api/rules", headers=auth_header((5, "BAKICI"))).status_code == 403
-    # Geri doktor yapılabilir (ruhsat bilgisi duruyor)
-    assert client.post("/api/admin/users/5/role", headers=h, json={"role": "DOKTOR"}).status_code == 200
+def test_role_change_is_removed(client, auth_header):
+    # CR-07: rol değiştirme uç noktası kaldırıldı
+    r = client.post("/api/admin/users/5/role", headers=auth_header(ADMIN), json={"role": "BAKICI"})
+    assert r.status_code in (404, 405)
 
 
-# ================================================================ FR-27 / BR-26 yönetici kuralı devre dışı bırakır
-def test_admin_can_list_and_retire_rules_but_not_manage(client, db, auth_header):
+# ================================================================ CR-07 yönetici kurallara erişemez
+def test_admin_cannot_list_or_retire_rules(client, db, auth_header):
     h = auth_header(ADMIN)
-    rules = client.get("/api/rules", headers=h).json()
-    assert {r["rule_id"] for r in rules} >= {1, 2}
-    r = client.post("/api/rules/1/retire", headers=h)
-    assert r.status_code == 200 and r.json()["approval_status"] == "RETIRED"
-    assert db.execute(text("SELECT details FROM AuditLogs WHERE action_type='RULE_RETIRED' AND entity_id=1")).scalar().endswith("(yönetici)")
-    # oluşturma, onay, aktifleştirme ve sürüm yalnızca doktorda
+    assert client.get("/api/rules", headers=h).status_code == 403
+    assert client.post("/api/rules/1/retire", headers=h).status_code == 403
+    assert db.execute(text("SELECT approval_status FROM AlertRules WHERE rule_id = 1")).scalar() != "RETIRED"
     assert client.post("/api/rules", headers=h, json={"name": "yonetici kurali", "reading_type": "GLUCOSE",
                        "rule_kind": "THRESHOLD", "condition_params": {"operator": ">=", "value": 300},
                        "severity": "WARNING"}).status_code == 403
     assert client.post("/api/rules/2/validate", headers=h, json={"source_reference": "x yz"}).status_code == 403
     assert client.post("/api/rules/2/activate", headers=h).status_code == 403
-    assert client.post("/api/rules/2/versions", headers=h,
-                       json={"condition_params": {"n": 4, "direction": "increasing"}, "severity": "INFO"}).status_code == 403
+
+
+# ================================================================ CR-07 doktor askıya alınırken hasta devri
+def _active_doctor_of(db, pid):
+    return list(db.execute(text("SELECT assignee_user_id FROM PatientAssignments WHERE patient_id = :p "
+                                "AND assignment_type = 'DOCTOR' AND status = 'ACTIVE'"), {"p": pid}).scalars())
+
+
+def test_suspending_doctor_with_patients_requires_transfer(client, db, auth_header):
+    h = auth_header(ADMIN)
+    assert client.get("/api/admin/users/2/active-patient-count", headers=h).json()["active_patients"] == 1
+    r = client.post("/api/admin/users/2/suspend", headers=h, json={})
+    assert r.status_code == 409 and "1 aktif hastası" in r.json()["detail"]
+    assert db.execute(text("SELECT is_active FROM Users WHERE user_id = 2")).scalar() == 1
+
+
+def test_suspending_doctor_transfers_patients(client, db, auth_header):
+    h = auth_header(ADMIN)
+    r = client.post("/api/admin/users/2/suspend", headers=h, json={"transfer_to_user_id": 5, "reason": "izin"})
+    assert r.status_code == 200, r.text
+    assert "1 hasta" in r.json()["message"]
+    assert _active_doctor_of(db, 1) == [5]
+    assert db.execute(text("SELECT is_active FROM Users WHERE user_id = 2")).scalar() == 0
+    assert db.execute(text("SELECT COUNT(*) FROM AuditLogs WHERE action_type = 'PATIENTS_TRANSFERRED' "
+                           "AND entity_id = 2")).scalar() == 1
+    # yeni doktor hastayı görür
+    assert client.get("/api/patients/1/readings?days=7", headers=auth_header((5, "DOKTOR"))).status_code == 200
+
+
+def test_transfer_releases_alerts_under_review_to_new_doctor(client, db, auth_header):
+    # Nisa'nın #57 incelemesi: askıya alınan doktorun "Ele al" dediği uyarı yeni doktora düşmeli
+    doc1, doc2 = auth_header((2, "DOKTOR")), auth_header((5, "DOKTOR"))
+    hasta = auth_header(SEED_USERS["hasta"])
+    db.execute(text("UPDATE AlertRules SET approval_status = 'ACTIVE', approved_by_user_id = 2, "
+                    "source_reference = 'ADA 2026' WHERE rule_id = 1"))
+    r = client.post("/api/patients/1/readings", headers=hasta, json={"reading_type": "GLUCOSE", "value_primary": 300,
+                    "unit": "mg/dL", "measured_at": "2026-12-30T08:00:00"})
+    assert r.status_code == 201, r.text
+    aid = db.execute(text("SELECT alert_id FROM Alerts WHERE patient_id = 1 AND status <> 'RESOLVED' "
+                          "ORDER BY alert_id DESC LIMIT 1")).scalar()
+    assert client.post(f"/api/alerts/{aid}/take", headers=doc1).status_code == 200
+    assert client.get("/api/alerts/summary", headers=doc2).json()["badge"] == 0
+
+    r = client.post("/api/admin/users/2/suspend", headers=auth_header(ADMIN), json={"transfer_to_user_id": 5})
+    assert r.status_code == 200, r.text
+
+    status, reviewer = db.execute(text("SELECT status, reviewed_by_user_id FROM Alerts WHERE alert_id = :a"),
+                                  {"a": aid}).one()
+    assert (status, reviewer) == ("ACKNOWLEDGED", None)
+    assert client.get("/api/alerts/summary", headers=doc2).json()["badge"] >= 1
+    assert client.post(f"/api/alerts/{aid}/take", headers=doc2).status_code == 200   # yeni doktor ele alabilir
+    assert db.execute(text("SELECT COUNT(*) FROM AuditLogs WHERE action_type = 'ALERT_REVIEW_RELEASED' "
+                           "AND entity_id = :a"), {"a": aid}).scalar() == 1
+
+
+def test_transfer_target_must_be_another_active_doctor(client, auth_header):
+    h = auth_header(ADMIN)
+    assert client.post("/api/admin/users/2/suspend", headers=h, json={"transfer_to_user_id": 2}).status_code == 422
+    assert client.post("/api/admin/users/2/suspend", headers=h, json={"transfer_to_user_id": 4}).status_code == 422
+    assert client.post("/api/admin/users/2/suspend", headers=h, json={"transfer_to_user_id": 999999}).status_code == 422
+
+
+def test_doctor_without_patients_is_suspended_directly(client, auth_header):
+    r = client.post("/api/admin/users/5/suspend", headers=auth_header(ADMIN), json={})
+    assert r.status_code == 200
+
+
+# ================================================================ CR-07 sıfırlama bağlantısı
+def test_admin_creates_single_use_reset_link(client, db, auth_header):
+    r = client.post("/api/admin/users/3/reset-link", headers=auth_header(ADMIN))
+    assert r.status_code == 200, r.text
+    token = r.json()["link"].split("token=")[1]
+    assert r.json()["valid_hours"] == settings.ADMIN_RESET_LINK_HOURS
+    ok = client.post("/api/auth/password-reset/confirm", json={"token": token, "new_password": "YeniSifre2027x"})
+    assert ok.status_code == 200
+    again = client.post("/api/auth/password-reset/confirm", json={"token": token, "new_password": "BaskaSifre2027y"})
+    assert again.status_code == 400                           # tek kullanımlık
+    assert client.post("/api/auth/login", json={"email": "hasta@demo.local", "password": "YeniSifre2027x"}).status_code == 200
+    assert db.execute(text("SELECT COUNT(*) FROM AuditLogs WHERE action_type = 'PASSWORD_RESET_LINK_CREATED' "
+                           "AND entity_id = 3 AND user_id = 1")).scalar() == 1
+
+
+def test_reset_link_rules(client, auth_header):
+    h = auth_header(ADMIN)
+    assert client.post("/api/admin/users/1/reset-link", headers=h).status_code == 409   # kendisi
+    assert client.post("/api/admin/users/6/reset-link", headers=h).status_code == 409   # pasif hesap
+    for who in ("doktor", "hasta", "bakici"):
+        assert client.post("/api/admin/users/3/reset-link", headers=auth_header(SEED_USERS[who])).status_code == 403
 
 
 def test_history_can_be_filtered_by_type(client, db):
