@@ -263,8 +263,54 @@ def _message(db: Session, rule: _Rule, reading: _Reading, evidence: list[_Readin
     return msg[:500]
 
 
+def _is_worse(rule: _Rule, reading: _Reading, open_alert) -> bool:
+    """CR-12: yeni ölçüm açık uyarıyı tetikleyen ölçümden daha mı kötü?
+
+    Eşik: üst sınırda (> / >=) daha yüksek, alt sınırda (< / <=) daha düşük değer kötüleşmedir;
+    tansiyonda kuralın baktığı alan (büyük / küçük) karşılaştırılır. Trend: kuralın yeniden
+    tetiklenmesi eğilimin sürdüğü anlamına gelir; mesaj son ölçümleri göstersin diye kötüleşme
+    sayılır. Tetikleyen ölçüm bulunamazsa (ör. silinmiş) yeni ölçüm esas alınır.
+    """
+    if rule.rule_kind == "TREND":
+        return True
+    if open_alert["trig_primary"] is None:
+        return True
+    new = _field_value(reading.value_primary, reading.value_secondary, rule.params)
+    old = _field_value(open_alert["trig_primary"], open_alert["trig_secondary"], rule.params)
+    op = rule.params.get("operator")
+    if op in (">", ">="):
+        return new > old
+    if op in ("<", "<="):
+        return new < old
+    return False
+
+
+def _refresh_worsened_alert(db: Session, rule: _Rule, reading: _Reading, evidence: list[_Reading], alert_id: int) -> None:
+    """CR-12: kötüleşen açık uyarıda mesaj son (daha kötü) değeri gösterir ve uyarı herkes için
+    yeniden "yeni" görünür (AlertSeen kayıtları silinir; rozet ve listede yeniden sayılır).
+
+    Uyarının durumu geriye alınmaz (aşama atlanamaz / geri dönülmez kuralı): doktor "Ele al"
+    dediyse uyarı onda (UNDER_REVIEW, reviewed_by_user_id) kalır, yalnızca "görülmedi" olur.
+    Denetim kaydına ölçüm değeri yazılmaz (yalnızca ölçüm numarası).
+    """
+    db.execute(
+        text("UPDATE Alerts SET message = :msg, triggering_reading_id = :trig WHERE alert_id = :aid"),
+        {"msg": _message(db, rule, reading, evidence), "trig": reading.reading_id, "aid": alert_id},
+    )
+    db.execute(text("DELETE FROM AlertSeen WHERE alert_id = :aid"), {"aid": alert_id})
+    log_action(
+        db, "ALERT_WORSENED", "SUCCESS", patient_id=reading.patient_id,
+        entity_type="Alerts", entity_id=alert_id,
+        details=f"sistem: kural #{rule.rule_id}, yeni tetikleyen ölçüm #{reading.reading_id}; görüldü bilgisi sıfırlandı",
+    )
+
+
 def _upsert_alert(db: Session, rule: _Rule, reading: _Reading, evidence: list[_Reading]) -> int:
-    """BR-18: açık uyarı varsa güncelle, yoksa yeni uyarı aç. Uyarı kimliğini döner."""
+    """BR-18: açık uyarı varsa güncelle, yoksa yeni uyarı aç. Uyarı kimliğini döner.
+
+    CR-12: açık uyarı daha kötü bir değerle yeniden tetiklenirse mesaj o değere güncellenir ve
+    uyarı herkes için yeniden "yeni" görünür (bkz. _refresh_worsened_alert).
+    """
     evidence_ids = [e.reading_id for e in evidence]
     window_start = evidence[0].measured_at
     window_end = evidence[-1].measured_at
@@ -272,11 +318,13 @@ def _upsert_alert(db: Session, rule: _Rule, reading: _Reading, evidence: list[_R
     open_alert = db.execute(
         text(
             """
-            SELECT alert_id, evidence_reading_ids, window_start, window_end
-            FROM Alerts
-            WHERE patient_id = :pid AND rule_id = :rid AND status <> 'RESOLVED'
-            ORDER BY alert_id DESC LIMIT 1
-            FOR UPDATE
+            SELECT a.alert_id, a.evidence_reading_ids, a.window_start, a.window_end, a.status,
+                   h.value_primary AS trig_primary, h.value_secondary AS trig_secondary
+            FROM Alerts a
+            LEFT JOIN HealthReadings h ON h.reading_id = a.triggering_reading_id
+            WHERE a.patient_id = :pid AND a.rule_id = :rid AND a.status <> 'RESOLVED'
+            ORDER BY a.alert_id DESC LIMIT 1
+            FOR UPDATE OF a
             """
         ),
         {"pid": reading.patient_id, "rid": rule.rule_id},
@@ -300,6 +348,8 @@ def _upsert_alert(db: Session, rule: _Rule, reading: _Reading, evidence: list[_R
             ),
             {"ev": json.dumps(merged), "ws": window_start, "we": window_end, "aid": open_alert["alert_id"]},
         )
+        if _is_worse(rule, reading, open_alert):
+            _refresh_worsened_alert(db, rule, reading, evidence, open_alert["alert_id"])
         return open_alert["alert_id"]
 
     # FR-33: uyarı önce NEW olarak oluşturulur. Uygulama içi bildirim (Uyarı Merkezi) aynı

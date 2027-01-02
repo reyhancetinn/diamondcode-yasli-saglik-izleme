@@ -303,7 +303,8 @@ def test_three_triggers_make_one_alert_with_counter_three(db):
     [a] = alerts_for(db, rule)
     assert a["occurrence_count"] == 3
     assert a["evidence_reading_ids"] == [r1, r2, r3]   # yeni kanıtlar eklenir
-    assert a["triggering_reading_id"] == r1
+    # CR-12: değer her seferinde kötüleştiği için tetikleyen ölçüm en kötü (son) değer olur
+    assert a["triggering_reading_id"] == r3
 
 
 def test_new_alert_after_resolved(db):
@@ -382,3 +383,77 @@ def test_other_patients_rule_does_not_apply(db):
 
 def test_unknown_reading_returns_empty(db):
     assert evaluate_reading(db, 987654321) == []
+
+
+# ---------------------------------------------------------------- CR-12 kötüleşen uyarı
+def _seen_count(db, alert_id):
+    return db.execute(text("SELECT COUNT(*) FROM AlertSeen WHERE alert_id = :a"), {"a": alert_id}).scalar()
+
+
+def _mark_seen(db, alert_id, *users):
+    for u in users:
+        db.execute(text("INSERT IGNORE INTO AlertSeen (alert_id, user_id) VALUES (:a, :u)"), {"a": alert_id, "u": u})
+
+
+def test_worse_value_updates_message_and_marks_alert_new_again(db):
+    rule = add_rule(db, params={"operator": ">=", "value": 250})
+    first, _ = add_reading(db, 260)
+    alert = alerts_for(db, rule)[0]
+    _mark_seen(db, alert["alert_id"], 2, 3)          # doktor ve hasta gördü
+    worse, _ = add_reading(db, 290)
+    alert = alerts_for(db, rule)
+    assert len(alert) == 1                             # BR-18: yine tek uyarı
+    alert = alert[0]
+    assert "290" in alert["message"] and "260" not in alert["message"]
+    assert alert["triggering_reading_id"] == worse
+    assert alert["occurrence_count"] == 2
+    assert _seen_count(db, alert["alert_id"]) == 0      # herkes için yeniden "yeni"
+    assert db.execute(text("SELECT COUNT(*) FROM AuditLogs WHERE action_type = 'ALERT_WORSENED' "
+                           "AND entity_id = :a"), {"a": alert["alert_id"]}).scalar() == 1
+    # denetim kaydına ölçüm değeri yazılmaz
+    details = db.execute(text("SELECT details FROM AuditLogs WHERE action_type = 'ALERT_WORSENED' "
+                              "AND entity_id = :a"), {"a": alert["alert_id"]}).scalar()
+    assert "290" not in details
+
+
+def test_better_value_keeps_worst_message_and_seen_state(db):
+    rule = add_rule(db, params={"operator": ">=", "value": 250})
+    add_reading(db, 290)
+    alert = alerts_for(db, rule)[0]
+    _mark_seen(db, alert["alert_id"], 2)
+    add_reading(db, 260)                                # hâlâ yüksek ama daha iyi
+    alert = alerts_for(db, rule)[0]
+    assert "290" in alert["message"]
+    assert alert["occurrence_count"] == 2
+    assert _seen_count(db, alert["alert_id"]) == 1
+
+
+def test_low_threshold_worsens_when_value_drops(db):
+    rule = add_rule(db, params={"operator": "<=", "value": 70}, patient_id=PATIENT)
+    add_reading(db, 65)
+    add_reading(db, 52)
+    assert "52" in alerts_for(db, rule)[0]["message"]
+    add_reading(db, 60)
+    assert "52" in alerts_for(db, rule)[0]["message"]
+
+
+def test_diastolic_rule_compares_diastolic_value(db):
+    rule = add_rule(db, reading_type="BP", params={"operator": ">=", "value": 95, "field": "diastolic"})
+    add_reading(db, 150, reading_type="BP", unit="mmHg", secondary=98)
+    add_reading(db, 140, reading_type="BP", unit="mmHg", secondary=104)   # büyük düştü, küçük kötüleşti
+    assert "140/104" in alerts_for(db, rule)[0]["message"]
+
+
+def test_worsened_alert_under_review_stays_with_doctor(db):
+    rule = add_rule(db, params={"operator": ">=", "value": 250})
+    add_reading(db, 260)
+    aid = alerts_for(db, rule)[0]["alert_id"]
+    db.execute(text("UPDATE Alerts SET status = 'UNDER_REVIEW', reviewed_by_user_id = 2, "
+                    "reviewed_at = UTC_TIMESTAMP(), acknowledged_by_user_id = 2, "
+                    "acknowledged_at = UTC_TIMESTAMP() WHERE alert_id = :a"), {"a": aid})
+    _mark_seen(db, aid, 2)
+    add_reading(db, 310)
+    alert = alerts_for(db, rule)[0]
+    assert alert["status"] == "UNDER_REVIEW" and alert["reviewed_by_user_id"] == 2
+    assert "310" in alert["message"]
+    assert _seen_count(db, aid) == 0
