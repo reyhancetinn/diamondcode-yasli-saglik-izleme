@@ -28,7 +28,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import CurrentUser, Role, require_role
 from app.db.session import get_db
 from app.services.audit import log_action
-from app.services.responsible_doctor import make_responsible
+from app.services.responsible_doctor import make_responsible, release_reviews_of_ended_doctor
 
 router = APIRouter(prefix="/admin/assignments", tags=["admin"])
 
@@ -213,5 +213,8 @@ def end_assignment(
         entity_type="PatientAssignments", entity_id=assignment_id, ip_address=_ip(request),
         details=f"doktor user_id={row['assignee_user_id']}",
     )
+    # Proje 3: doktorun ele aldığı uyarılar kimsede kalmasın (responsible_doctor.py)
+    release_reviews_of_ended_doctor(db, row["patient_id"], row["assignee_user_id"], by_user_id=admin.user_id,
+                                    ip=_ip(request), reason="yönetici atamayı sonlandırdı")
     db.commit()
     return _load(db, assignment_id)

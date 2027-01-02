@@ -161,3 +161,55 @@ def test_admin_assignment_also_keeps_single_doctor(client, db, auth_header):
 def test_list_forbidden_for_caregiver_and_admin(client, auth_header):
     for who in ("bakici", "yonetici"):
         assert client.get("/api/doctor-requests", headers=auth_header(SEED_USERS[who])).status_code == 403
+
+
+# ================================================================ sahipsiz uyarı (ataması biten doktor)
+def _under_review_alert(db, doctor_user_id=DOCTOR):
+    alert_id = db.execute(text(
+        "INSERT INTO Alerts (patient_id, rule_id, triggering_reading_id, rule_version, severity, status, message, "
+        "window_start, window_end, last_occurrence_at, reviewed_by_user_id, reviewed_at) "
+        "VALUES (1, 1, 2, 1, 'WARNING', 'UNDER_REVIEW', 'TEST', UTC_TIMESTAMP(), UTC_TIMESTAMP(), UTC_TIMESTAMP(), "
+        ":uid, UTC_TIMESTAMP())"), {"uid": doctor_user_id}).lastrowid
+    return alert_id
+
+
+def _alert(db, alert_id):
+    return db.execute(text("SELECT status, reviewed_by_user_id, reviewed_at FROM Alerts WHERE alert_id = :id"),
+                      {"id": alert_id}).mappings().one()
+
+
+def test_doctor_change_releases_alerts_taken_by_old_doctor(client, db, hasta, doktor2):
+    """Hasta doktor değiştirince eski doktorun 'ele aldığı' uyarı yeni doktorda 'ele alınmayı bekleyen' olur."""
+    alert_id = _under_review_alert(db)
+    rid = send(client, hasta).json()["request_id"]
+    assert client.post(f"/api/doctor-requests/{rid}/accept", headers=doktor2).status_code == 200
+    a = _alert(db, alert_id)
+    assert a["status"] == "ACKNOWLEDGED" and a["reviewed_by_user_id"] is None and a["reviewed_at"] is None
+    assert audit(db, "ALERT_REVIEW_RELEASED") == 1
+    # Yeni doktor uyarıyı görür ve ele alabilir
+    assert client.post(f"/api/alerts/{alert_id}/take", headers=doktor2).status_code == 200
+
+
+def test_admin_ending_assignment_releases_alerts(client, db, auth_header):
+    admin = auth_header(SEED_USERS["yonetici"])
+    alert_id = _under_review_alert(db)
+    assignment_id = db.execute(text(
+        "SELECT assignment_id FROM PatientAssignments WHERE patient_id = 1 AND assignee_user_id = :uid "
+        "AND assignment_type = 'DOCTOR' AND status = 'ACTIVE'"), {"uid": DOCTOR}).scalar()
+    r = client.post(f"/api/admin/assignments/{assignment_id}/end", headers=admin)
+    assert r.status_code == 200, r.text
+    assert _alert(db, alert_id)["status"] == "ACKNOWLEDGED"
+
+
+def test_release_leaves_other_alerts_untouched(client, db, hasta, doktor2):
+    """Başka doktorun ele aldığı, kapanmış ya da henüz ele alınmamış uyarılara dokunulmaz."""
+    other = _under_review_alert(db, doctor_user_id=DOCTOR2)
+    waiting = db.execute(text(
+        "INSERT INTO Alerts (patient_id, rule_id, triggering_reading_id, rule_version, severity, status, message, "
+        "window_start, window_end, last_occurrence_at) VALUES (1, 2, 2, 1, 'INFO', 'NOTIFIED', 'TEST', "
+        "UTC_TIMESTAMP(), UTC_TIMESTAMP(), UTC_TIMESTAMP())")).lastrowid
+    rid = send(client, hasta).json()["request_id"]
+    client.post(f"/api/doctor-requests/{rid}/accept", headers=doktor2)
+    assert _alert(db, other)["status"] == "UNDER_REVIEW" and _alert(db, other)["reviewed_by_user_id"] == DOCTOR2
+    assert _alert(db, waiting)["status"] == "NOTIFIED"
+    assert audit(db, "ALERT_REVIEW_RELEASED") == 0

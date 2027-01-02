@@ -39,6 +39,36 @@ def specialty_matches(area: str | None, specialty: str | None) -> bool:
     return specialty.strip().casefold() in wanted
 
 
+def release_reviews_of_ended_doctor(db: Session, patient_id: int, doctor_user_id: int,
+                                    by_user_id: int | None = None, ip: str | None = None,
+                                    reason: str = "") -> int:
+    """Ataması biten doktorun "ele aldığı" uyarıları boşa çıkarır; çıkarılan uyarı sayısını döner.
+
+    Doktorun ataması bitince (hasta doktor değiştirir, yönetici doktoru askıya alır ya da atamayı
+    sonlandırır) o doktorun UNDER_REVIEW durumundaki uyarıları kimsede kalmamalı. Uyarı
+    ACKNOWLEDGED'a döner ve reviewed_by/at boşaltılır; yeni sorumlu doktorun panelinde
+    "Ele almanızı bekleyen" olarak görünür. Her uyarı için ALERT_REVIEW_RELEASED yazılır.
+    Commit çağıranındır. Birden fazla yerden (doktor değişimi, askıya alma) aynı fonksiyon
+    çağrılsın diye tek yerde tutulur.
+    """
+    ids = [r[0] for r in db.execute(
+        text("""SELECT alert_id FROM Alerts WHERE patient_id = :pid AND status = 'UNDER_REVIEW'
+                AND reviewed_by_user_id = :uid FOR UPDATE"""),
+        {"pid": patient_id, "uid": doctor_user_id},
+    ).all()]
+    for alert_id in ids:
+        db.execute(
+            text("""UPDATE Alerts SET status = 'ACKNOWLEDGED', reviewed_by_user_id = NULL, reviewed_at = NULL
+                    WHERE alert_id = :id"""),
+            {"id": alert_id},
+        )
+        log_action(db, "ALERT_REVIEW_RELEASED", "SUCCESS", user_id=by_user_id, patient_id=patient_id,
+                   entity_type="Alerts", entity_id=alert_id, ip_address=ip,
+                   details=f"UNDER_REVIEW -> ACKNOWLEDGED; doktor user_id={doctor_user_id} artık sorumlu değil"
+                           + (f"; {reason}" if reason else ""))
+    return len(ids)
+
+
 def make_responsible(db: Session, patient_id: int, doctor_user_id: int, granted_by: int,
                      ip: str | None = None, reason: str = "") -> int:
     """Doktoru hastanın tek sorumlu doktoru yapar; assignment_id döner. Commit çağıranındır."""
@@ -56,6 +86,8 @@ def make_responsible(db: Session, patient_id: int, doctor_user_id: int, granted_
         log_action(db, "ASSIGNMENT_ENDED", "SUCCESS", user_id=granted_by, patient_id=patient_id,
                    entity_type="PatientAssignments", entity_id=assignment_id, ip_address=ip,
                    details=f"doktor user_id={old_doctor}; yeni sorumlu doktor user_id={doctor_user_id}")
+        release_reviews_of_ended_doctor(db, patient_id, old_doctor, by_user_id=granted_by, ip=ip,
+                                        reason=f"yeni sorumlu doktor user_id={doctor_user_id}")
 
     # Aynı gün sonlandırılıp yeniden atanırsa UNIQUE(patient, assignee, type, start_date)
     # çakışır; o durumda bugünkü kayıt yeniden etkinleştirilir.
