@@ -2,23 +2,73 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   ApiError, apiGet,
-  type AccessiblePatient, type AlertItem, type AlertSeverity, type AlertStatus, type Reading, type ReadingType,
+  type AccessiblePatient, type Reading, type ReadingType,
 } from '../api/client'
 import { READING_LABELS, READING_ORDER } from '../api/readingTypes'
 import ReadingsChart from '../components/ReadingsChart'
+import PatientAlerts from '../components/PatientAlerts'
+import QuickReadingEntry from '../components/QuickReadingEntry'
 
-// G1: Hasta paneli (FR-40). Son değerler, 7 günlük grafik (ölçüm türü seçilerek),
-// son uyarılar ve hızlı ölçüm girişi tek ekranda. Büyük yazı, yüksek kontrast (NFR-20/21).
+type Doctor = { full_name: string; specialty: string | null; institution: string | null }
+type Contact = { emergency_contact_name: string | null; emergency_contact_phone: string | null }
 
-const SEVERITY_LABEL: Record<AlertSeverity, string> = { INFO: 'Bilgi', WARNING: 'Uyarı', URGENT: 'Acil' }
-const STATUS_LABEL: Record<AlertStatus, string> = {
-  NEW: 'Yeni',
-  NOTIFIED: 'Bildirildi',
-  ACKNOWLEDGED: 'Görüldü',
-  UNDER_REVIEW: 'İncelemede',
-  RESOLVED: 'Çözüldü',
+function PatientContacts() {
+  const [doctors, setDoctors] = useState<Doctor[] | null>(null)
+  const [contact, setContact] = useState<Contact | null>(null)
+  const [doctorError, setDoctorError] = useState(false)
+  const [contactError, setContactError] = useState(false)
+
+  useEffect(() => {
+    apiGet<Doctor[]>('/patients/me/doctors').then(setDoctors).catch(() => setDoctorError(true))
+    apiGet<Contact>('/profile').then(setContact).catch(() => setContactError(true))
+  }, [])
+
+  const name = contact?.emergency_contact_name?.trim()
+  const phone = contact?.emergency_contact_phone?.replace(/[\s().-]/g, '') ?? ''
+  const callable = /^\+?\d{7,15}$/.test(phone)
+
+  return (
+    <div className="card-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 20rem), 1fr))', overflowWrap: 'anywhere' }}>
+      <section className="card" aria-labelledby="doctor-title">
+        <h2 id="doctor-title">{doctors && doctors.length > 1 ? 'Doktorlarım' : 'Doktorum'}</h2>
+        {doctorError ? <p role="alert">Doktor bilgisi yüklenemedi.</p> : !doctors ? <p>Yükleniyor…</p>
+          : doctors.length === 0 ? <p>Henüz atanmış bir doktorunuz yok.</p>
+          : doctors.map((d, i) => (
+            <p key={i}>
+              <strong>{d.full_name}</strong><br />
+              {[d.specialty, d.institution].filter(Boolean).join(' · ')}
+            </p>
+          ))}
+      </section>
+      <section className="card" aria-labelledby="contact-title">
+        <h2 id="contact-title">Acil durum kişim</h2>
+        {contactError ? <p role="alert">Acil durum kişisi yüklenemedi.</p> : !contact ? <p>Yükleniyor…</p> : (
+          <>
+            {name && <p><strong>{name}</strong></p>}
+            {!name && !phone && <p>Henüz acil durum kişisi eklemediniz.</p>}
+            {(name || phone) && !callable && <p>Profilinize geçerli bir telefon numarası ekleyin.</p>}
+            <div className="card-actions">
+              {callable && <a className="btn btn-primary btn-big" href={'tel:' + phone}>Ara · {phone}</a>}
+              <Link className="btn btn-light btn-big" to="/profil">{name || phone ? 'Düzenle' : 'Kişi ekle'}</Link>
+            </div>
+          </>
+        )}
+      </section>
+    </div>
+  )
 }
-const MAX_ALERTS = 5
+
+export default function PatientDashboard() {
+  // İ-5: hızlı girişte uyarı oluşunca "Açık uyarılar" bölümü yeniden yüklensin (key değişince yeniden kurulur).
+  const [alertsKey, setAlertsKey] = useState(0)
+  return (
+    <section>
+      <PatientAlerts key={alertsKey} />
+      <PatientContacts />
+      <PatientReadings onAlertsChanged={() => setAlertsKey((k) => k + 1)} />
+    </section>
+  )
+}
 
 function formatLatest(r: Reading) {
   const v = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1))
@@ -27,14 +77,11 @@ function formatLatest(r: Reading) {
     : v(r.value_primary)
 }
 
-export default function PatientDashboard() {
+function PatientReadings({ onAlertsChanged }: { onAlertsChanged: () => void }) {
   const [patient, setPatient] = useState<AccessiblePatient | null>(null)
   const [readings, setReadings] = useState<Reading[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [type, setType] = useState<ReadingType>('GLUCOSE')
-
-  const [alerts, setAlerts] = useState<AlertItem[] | null>(null)
-  const [alertsNote, setAlertsNote] = useState<string | null>(null)
 
   // Hasta kendi kaydını /patients/accessible listesinden bulur (hastada tek kayıt döner).
   useEffect(() => {
@@ -48,19 +95,14 @@ export default function PatientDashboard() {
       .catch((err) => setError(err instanceof ApiError ? err.message : 'Ölçümler yüklenemedi.'))
   }, [])
 
-  // Uyarı Merkezi (Elif · D3) hazır değilse panel yine çalışır.
-  useEffect(() => {
-    apiGet<AlertItem[]>('/alerts')
-      .then((list) => setAlerts(list))
-      .catch((err) => {
-        setAlerts([])
-        setAlertsNote(
-          err instanceof ApiError && err.status === 404
-            ? 'Uyarı Merkezi henüz hazır değil.'
-            : 'Uyarılar şu anda yüklenemedi.',
-        )
-      })
-  }, [])
+  // İ-5: hızlı girişten sonra kartlar ve grafik yenilenir.
+  function reload(alertsChanged: boolean) {
+    if (alertsChanged) onAlertsChanged()
+    if (!patient) return
+    apiGet<Reading[]>(`/patients/${patient.patient_id}/readings?days=7`)
+      .then(setReadings)
+      .catch(() => { /* kayıt başarılı; liste bir sonraki açılışta yenilenir */ })
+  }
 
   const active = useMemo(() => (readings ?? []).filter((r) => r.status === 'ACTIVE'), [readings])
   const latestByType = useMemo(() => {
@@ -71,9 +113,6 @@ export default function PatientDashboard() {
   }, [active])
 
   const selected = useMemo(() => active.filter((r) => r.reading_type === type), [active, type])
-  const openAlerts = (alerts ?? []).filter((a) => a.status !== 'RESOLVED')
-  const hasUrgent = openAlerts.some((a) => a.severity === 'URGENT')
-
   if (error) return <p className="alert alert-error" role="alert">{error}</p>
   if (!patient || readings === null) return <p>Yükleniyor…</p>
 
@@ -81,10 +120,10 @@ export default function PatientDashboard() {
     <section>
       <div className="dash-head">
         <h2>Son değerleriniz</h2>
-        <Link className="btn btn-primary btn-big" to="/olcumler">
-          + Yeni ölçüm gir
-        </Link>
       </div>
+      {patient.can_enter_readings && (
+        <p className="hint">Ölçüm girmek için ölçtüğünüz türün kartına dokunun; giriş kutusu kartların altında açılır.</p>
+      )}
 
       <div className="stat-grid">
         {READING_ORDER.map((t) => {
@@ -113,6 +152,12 @@ export default function PatientDashboard() {
         })}
       </div>
 
+      {patient.can_enter_readings ? (
+        <QuickReadingEntry patientId={patient.patient_id} type={type} onSaved={reload} />
+      ) : (
+        <p><Link className="btn btn-light btn-big" to="/olcumler">Ölçüm geçmişi</Link></p>
+      )}
+
       <h2>Son 7 gün · {READING_LABELS[type]}</h2>
       <ReadingsChart
         readings={selected}
@@ -121,33 +166,6 @@ export default function PatientDashboard() {
         isBp={type === 'BP'}
         label={READING_LABELS[type]}
       />
-
-      <h2>Açık uyarılar{alerts && alerts.length > 0 ? ` (${openAlerts.length})` : ''}</h2>
-      {alerts === null && <p>Yükleniyor…</p>}
-      {alertsNote && <p className="alert alert-ok">{alertsNote}</p>}
-      {alerts && !alertsNote && alerts.length === 0 && <p className="alert alert-ok">Uyarınız yok.</p>}
-      {alerts && alerts.length > 0 && (
-        <ul className="alert-list">
-          {alerts.slice(0, MAX_ALERTS).map((a) => (
-            <li key={a.alert_id} className={`alert-item sev-${a.severity.toLowerCase()}`}>
-              <div className="alert-top">
-                <strong>{SEVERITY_LABEL[a.severity]}</strong>
-                <span className="badge badge-status">{STATUS_LABEL[a.status]}</span>
-                {a.occurrence_count && a.occurrence_count > 1 && <span className="muted">{a.occurrence_count} kez</span>}
-              </div>
-              <p>{a.message}</p>
-              {a.generated_at && (
-                <span className="hint">{new Date(a.generated_at + 'Z').toLocaleString('tr-TR')}</span>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-      {hasUrgent && (
-        <p className="alert alert-error" role="alert">
-          Bu bilgi tanı değildir. Acil durum hissediyorsanız 112&apos;yi arayın; sistem müdahale garantisi vermez.
-        </p>
-      )}
     </section>
   )
 }
