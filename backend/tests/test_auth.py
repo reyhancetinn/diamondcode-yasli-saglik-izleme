@@ -20,11 +20,12 @@ def _count(db, sql, **params):
 
 
 # ---------------------------------------------------------------- kayıt
-def test_register_patient_creates_inactive_account(client, db):
+def test_register_patient_creates_active_account(client, db):
+    # CR-08: hasta hesabı yönetici onayı beklemeden açılır
     r = client.post("/api/auth/register", json=PATIENT)
     assert r.status_code == 201
     uid = r.json()["user_id"]
-    assert _count(db, "SELECT is_active FROM Users WHERE user_id = :u", u=uid) == 0
+    assert _count(db, "SELECT is_active FROM Users WHERE user_id = :u", u=uid) == 1
     assert _count(db, "SELECT COUNT(*) FROM Patients WHERE user_id = :u AND kvkk_consent_at IS NOT NULL", u=uid) == 1
     assert _count(db, "SELECT COUNT(*) FROM AuditLogs WHERE action_type = 'KVKK_CONSENT' AND user_id = :u", u=uid) == 1
 
@@ -126,10 +127,32 @@ def test_five_wrong_passwords_lock_account(client):
 
 
 def test_inactive_account_cannot_login(client):
-    client.post("/api/auth/register", json=PATIENT)
-    r = client.post("/api/auth/login", json={"email": PATIENT["email"], "password": PATIENT["password"]})
+    # seed: bekleyen@demo.local onay bekleyen (pasif) hesap
+    r = client.post("/api/auth/login", json={"email": "bekleyen@demo.local", "password": "Demo1234!Demo"})
     assert r.status_code == 403
     assert "onay" in r.json()["detail"]
+
+
+def test_new_patient_and_caregiver_can_login_right_after_register(client):
+    # CR-08
+    caregiver = {"full_name": "Yeni Yakın", "email": "yeni.yakin@test.local", "password": "GuvenliSifre2026",
+                 "role": "BAKICI", "kvkk_consent": True}
+    for body in (PATIENT, caregiver):
+        r = client.post("/api/auth/register", json=body)
+        assert r.status_code == 201 and "giriş yapabilirsiniz" in r.json()["message"]
+        login = client.post("/api/auth/login", json={"email": body["email"], "password": body["password"]})
+        assert login.status_code == 200
+
+
+def test_new_doctor_waits_for_admin_approval(client, db):
+    # CR-08: yalnızca doktor hesabı onaya tabi (ruhsat kontrolü)
+    doctor = {"full_name": "Dr. Yeni", "email": "dr.yeni.cr08@test.local", "password": "GuvenliSifre2026",
+              "role": "DOKTOR", "kvkk_consent": True, "license_no": "CR08-TEST-1", "specialty": "Dahiliye"}
+    r = client.post("/api/auth/register", json=doctor)
+    assert r.status_code == 201 and "yönetici" in r.json()["message"]
+    assert _count(db, "SELECT is_active FROM Users WHERE user_id = :u", u=r.json()["user_id"]) == 0
+    login = client.post("/api/auth/login", json={"email": doctor["email"], "password": doctor["password"]})
+    assert login.status_code == 403 and "onay" in login.json()["detail"]
 
 
 def test_successful_login_resets_counter(client, db):

@@ -71,6 +71,8 @@ export default function RegisterPage() {
   const [form, setForm] = useState<FormState>(EMPTY)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
+  // Form başarıdan sonra sıfırlandığı için kaydedilen rol ayrıca tutulur (doktor mu değil mi).
+  const [registeredRole, setRegisteredRole] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
   // KVKK aydınlatma metninin tamamı (FR-01, NFR-05): kayıt ekranından ayrılmadan pencerede okunur.
   const kvkkRef = useRef<HTMLDialogElement>(null)
@@ -115,6 +117,7 @@ export default function RegisterPage() {
     setSending(true)
     try {
       const res = await apiPost<RegisterResponse>('/auth/register', body)
+      setRegisteredRole(form.role)
       setSuccess(res.message)
       setForm(EMPTY)
     } catch (err) {
@@ -127,10 +130,10 @@ export default function RegisterPage() {
   if (success) {
     return (
       <section className="form-card">
-        <h1>Kaydınız alındı</h1>
+        <h1>{registeredRole === 'DOKTOR' ? 'Kaydınız alındı' : 'Kaydınız tamamlandı'}</h1>
         <p className="alert alert-ok">{success}</p>
         <Link to="/giris" className="btn btn-primary">
-          Giriş sayfasına dön
+          {registeredRole === 'DOKTOR' ? 'Giriş sayfasına dön' : 'Giriş yap'}
         </Link>
       </section>
     )
@@ -156,7 +159,7 @@ export default function RegisterPage() {
               </label>
             ))}
           </div>
-          <p className="hint">Rolünüz yönetici onayı sırasında doğrulanır.</p>
+          <p className="hint">Hasta ve yakın hesabı hemen açılır. Doktor hesabı, ruhsat kontrolünden sonra yönetici tarafından açılır.</p>
         </fieldset>
 
         <label htmlFor="full_name">Ad soyad</label>
