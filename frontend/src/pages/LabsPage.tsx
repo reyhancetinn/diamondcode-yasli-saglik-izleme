@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { matchesPatientLink } from './patientLink'
 import { ApiError, apiGet, apiPatch, apiPost, type AccessiblePatient, type LabResult } from '../api/client'
+import './LabsPage.css'
 import { useAuth } from '../auth/AuthContext'
 
 // DC-10: Laboratuvar sonuçları (FR-38, FR-39).
@@ -24,6 +25,25 @@ function refText(lo: number | null, hi: number | null) {
   if (lo == null && hi == null) return '—'
   return `${lo != null ? num(lo) : '…'} – ${hi != null ? num(hi) : '…'}`
 }
+
+/** İ-6: sonuç referans aralığının dışında mı? Renk tek başına yeterli değil; yazı da gösterilir. */
+function outOfRange(l: LabResult): 'high' | 'low' | null {
+  if (l.ref_range_high !== null && l.result_value > l.ref_range_high) return 'high'
+  if (l.ref_range_low !== null && l.result_value < l.ref_range_low) return 'low'
+  return null
+}
+
+function ResultCell({ l }: { l: LabResult }) {
+  const out = outOfRange(l)
+  return (
+    <td className={out ? 'lab-out' : undefined}>
+      {num(l.result_value)} {l.unit}
+      {out && <strong className="lab-flag"> {out === 'high' ? '↑ Yüksek' : '↓ Düşük'}</strong>}
+    </td>
+  )
+}
+
+type RefSuggestion = { ref_range_low: number | null; ref_range_high: number | null; basis: 'previous' | 'general' | 'none'; note: string }
 
 function signed(v: number) {
   const s = v > 0 ? '+' : v < 0 ? '−' : ''
@@ -98,6 +118,8 @@ export default function LabsPage({ patientId: fixedPatientId }: { patientId?: nu
   const [refLow, setRefLow] = useState('')
   const [refHigh, setRefHigh] = useState('')
   const [comment, setComment] = useState('')
+  const [refHint, setRefHint] = useState<string | null>(null)
+  const [refTouched, setRefTouched] = useState(false)
 
   useEffect(() => {
     apiGet<AccessiblePatient[]>('/patients/accessible')
@@ -143,6 +165,19 @@ export default function LabsPage({ patientId: fixedPatientId }: { patientId?: nu
     setTestName(name)
     const t = tests.find((x) => x.test_name === name)
     setUnit(t ? t.unit : '')
+    setRefHint(null)
+    if (!name || !patientId) return
+    // İ-6: önerilen referans aralığı (önce önceki sonuç, yoksa kaynaklı genel aralık).
+    // Kullanıcı aralığı kendisi yazdıysa üzerine yazılmaz.
+    apiGet<RefSuggestion>(`/patients/${patientId}/labs/reference?test_name=${encodeURIComponent(name)}`)
+      .then((r) => {
+        if (!refTouched) {
+          setRefLow(r.ref_range_low !== null ? String(r.ref_range_low) : '')
+          setRefHigh(r.ref_range_high !== null ? String(r.ref_range_high) : '')
+        }
+        setRefHint(r.note)
+      })
+      .catch(() => setRefHint(null))
   }
 
   async function submit(e: FormEvent) {
@@ -171,6 +206,8 @@ export default function LabsPage({ patientId: fixedPatientId }: { patientId?: nu
       setUnit('')
       setRefLow('')
       setRefHigh('')
+      setRefHint(null)
+      setRefTouched(false)
       setComment('')
       loadLabs()
     } catch (err) {
@@ -264,13 +301,14 @@ export default function LabsPage({ patientId: fixedPatientId }: { patientId?: nu
           <div className="radio-group">
             <label>
               Referans alt (isteğe bağlı)
-              <input type="number" step="any" value={refLow} onChange={(e) => setRefLow(e.target.value)} />
+              <input type="number" step="any" value={refLow} onChange={(e) => { setRefLow(e.target.value); setRefTouched(true) }} />
             </label>
             <label>
               Referans üst (isteğe bağlı)
-              <input type="number" step="any" value={refHigh} onChange={(e) => setRefHigh(e.target.value)} />
+              <input type="number" step="any" value={refHigh} onChange={(e) => { setRefHigh(e.target.value); setRefTouched(true) }} />
             </label>
           </div>
+          {refHint && <p className="hint" role="status">{refHint}</p>}
           <label>
             Numune tarihi
             <input
@@ -333,9 +371,7 @@ export default function LabsPage({ patientId: fixedPatientId }: { patientId?: nu
                   return (
                     <tr key={l.lab_id}>
                       <td>{fmtDate(l.collected_at)}</td>
-                      <td>
-                        {num(l.result_value)} {l.unit}
-                      </td>
+                      <ResultCell l={l} />
                       <td>{prev && prev.unit === l.unit ? `${signed(l.result_value - prev.result_value)} ${l.unit}` : '—'}</td>
                       <td>{refText(l.ref_range_low, l.ref_range_high)}</td>
                       <td>{l.doctor_comment ?? '—'}</td>
@@ -376,9 +412,7 @@ export default function LabsPage({ patientId: fixedPatientId }: { patientId?: nu
               {labs.map((l) => (
                 <tr key={l.lab_id}>
                   <td>{l.test_name}</td>
-                  <td>
-                    {num(l.result_value)} {l.unit}
-                  </td>
+                  <ResultCell l={l} />
                   <td>{refText(l.ref_range_low, l.ref_range_high)}</td>
                   <td>{fmtDate(l.collected_at)}</td>
                   <td>{l.source}</td>

@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -53,6 +53,26 @@ SUPPORTED_TESTS: dict[str, str] = {
     "Potasyum": "mmol/L",
 }
 
+
+# Proje 3 · İ-6: test seçilince önerilen referans aralığı.
+# Referans aralıkları laboratuvara, yaşa ve cinsiyete göre değişir; bu yüzden ÖNCE hastanın aynı
+# test için bir önceki sonucundaki aralık önerilir (genelde aynı laboratuvar). Önceki sonuç yoksa
+# aşağıdaki genel yetişkin örnek aralığı önerilir. Değerler tek bir kaynaktan alınmıştır ve
+# yalnızca kaynakta açık değeri olan testler listelenmiştir; diğerlerinde öneri yoktur.
+# Kaynak: Merck Manual (Tüketici Sürümü), "Blood Tests" tablosu,
+#   https://merckmanuals.com/home/multimedia/table/blood-tests
+# (Sodyum ve potasyumda mEq/L = mmol/L; TSH'de m units/L = mIU/L.)
+GENERAL_REFERENCE_SOURCE = "kaynak: Merck Manual Tüketici Sürümü, Blood Tests tablosu"
+GENERAL_REFERENCE: dict[str, tuple[float, float] | dict[str, tuple[float, float]]] = {
+    "Açlık kan şekeri": (70, 110),
+    "Trigliserit": (40, 200),
+    "HDL kolesterol": (30, 70),
+    "Kreatinin": (0.6, 1.2),
+    "TSH": (0.5, 5.0),
+    "Sodyum": (135, 145),
+    "Potasyum": (3.5, 5.0),
+    "Hemoglobin": {"K": (12, 16), "E": (13, 18)},
+}
 
 # ----------------------------------------------------------------- şemalar
 class LabCreate(BaseModel):
@@ -89,6 +109,13 @@ class CommentUpdate(BaseModel):
 class SupportedTest(BaseModel):
     test_name: str
     unit: str
+
+
+class ReferenceSuggestion(BaseModel):
+    ref_range_low: float | None
+    ref_range_high: float | None
+    basis: str            # "previous" | "general" | "none"
+    note: str
 
 
 class LabOut(BaseModel):
@@ -246,3 +273,58 @@ def update_comment(
     db.commit()
     row = db.execute(text(_SELECT + " WHERE l.lab_id = :id"), {"id": lab_id}).mappings().first()
     return _row_to_out(row)
+
+
+@router.get("/patients/{patient_id}/labs/reference", response_model=ReferenceSuggestion)
+def reference_suggestion(
+    patient_id: int,
+    request: Request,
+    test_name: str = Query(min_length=1, max_length=60),
+    user: CurrentUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Proje 3 · İ-6: sonuç girerken önerilen referans aralığı (yalnızca öneri; kullanıcı değiştirir)."""
+    access = _require(get_access(db, patient_id, user.user_id))
+    if not (access.is_doctor or access.is_self):  # sonuç girebilenler (create_lab ile aynı)
+        raise _deny(db, request, user, patient_id, "laboratuvar referans önerisi")
+    test_name = test_name.strip()
+    if test_name not in SUPPORTED_TESTS:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                            "Bu test desteklenen test listesinde yok. Lütfen listeden bir test seçin.")
+
+    prev = db.execute(
+        text(
+            """
+            SELECT ref_range_low, ref_range_high, collected_at, source FROM LaboratoryResults
+            WHERE patient_id = :pid AND test_name = :t
+              AND (ref_range_low IS NOT NULL OR ref_range_high IS NOT NULL)
+            ORDER BY collected_at DESC, lab_id DESC LIMIT 1
+            """
+        ),
+        {"pid": patient_id, "t": test_name},
+    ).mappings().first()
+    if prev:
+        return ReferenceSuggestion(
+            ref_range_low=_f(prev["ref_range_low"]), ref_range_high=_f(prev["ref_range_high"]), basis="previous",
+            note=(f"Önceki sonucunuzdaki aralık ({prev['collected_at'].strftime('%d.%m.%Y')}, {prev['source']}). "
+                  "Kâğıdınızdaki aralık farklıysa onu yazın."),
+        )
+
+    ref = GENERAL_REFERENCE.get(test_name)
+    if isinstance(ref, dict):
+        gender = db.execute(text("SELECT gender FROM Patients WHERE patient_id = :pid"), {"pid": patient_id}).scalar()
+        ref = ref.get(gender or "")
+    if ref:
+        return ReferenceSuggestion(
+            ref_range_low=ref[0], ref_range_high=ref[1], basis="general",
+            note=(f"Genel yetişkin örnek aralığı ({GENERAL_REFERENCE_SOURCE}). Aralıklar laboratuvara göre "
+                  "değişir; laboratuvar kâğıdınızdaki aralığı esas alın."),
+        )
+    return ReferenceSuggestion(
+        ref_range_low=None, ref_range_high=None, basis="none",
+        note="Bu test için önerilen aralık yok; laboratuvar kâğıdınızdaki aralığı yazın.",
+    )
+
+
+def _f(v) -> float | None:
+    return None if v is None else float(v)
