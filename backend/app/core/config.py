@@ -36,6 +36,8 @@ class Settings(BaseSettings):
     JWT_EXPIRES_MIN: int = 30          # hasta ve bakıcı
     JWT_EXPIRES_MIN_STAFF: int = 15    # doktor ve yönetici
     PASSWORD_RESET_MIN: int = 30       # FR-04: sıfırlama bağlantısı geçerlilik süresi
+    # CR-09 "Beni hatırla": yalnızca hasta ve bakıcı (yakın) için; kullanıldıkça uzar.
+    REMEMBER_ME_DAYS: int = 30
 
     # NFR-03: hassas alanların uygulama düzeyinde şifrelenmesi (AES-256-GCM).
     # 32 baytlık anahtarın base64 hali. Boşsa JWT_SECRET'tan türetilir (yalnızca geliştirme).
@@ -44,6 +46,11 @@ class Settings(BaseSettings):
     def session_minutes(self, role: str) -> int:
         """Role göre hareketsizlik süresi (FR-05)."""
         return self.JWT_EXPIRES_MIN_STAFF if role in ("DOKTOR", "YONETICI") else self.JWT_EXPIRES_MIN
+
+    @staticmethod
+    def can_remember(role: str) -> bool:
+        """CR-09: "Beni hatırla" yalnızca hasta ve bakıcıya açık; doktor/yönetici kısa oturumda kalır."""
+        return role in ("HASTA", "BAKICI")
 
     @property
     def database_url(self) -> str:

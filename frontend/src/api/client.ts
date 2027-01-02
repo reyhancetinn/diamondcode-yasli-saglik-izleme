@@ -3,6 +3,11 @@
 
 const TOKEN_KEY = 'dc_token'
 const SESSION_HEADER = 'X-Session-Token'
+// CR-09 / FR-05: ekranın kendi kendine yaptığı yenilemeler (rozet, 30 sn'lik liste) oturumu
+// uzatmaz; yalnızca kullanıcının yaptığı işlemler uzatır. Backend bu başlığı görünce
+// yeni belirteç göndermez.
+const BACKGROUND_HEADER = 'X-Background-Refresh'
+export type RequestOptions = { background?: boolean }
 /** Oturum süresi dolunca (FR-05) yayınlanan olay; AuthContext dinler. */
 export const SESSION_EXPIRED_EVENT = 'dc-session-expired'
 /** Belirteç her değiştiğinde yayınlanır; AuthContext hareketsizlik sayacını yeniler. */
@@ -59,10 +64,11 @@ function errorMessage(status: number, body: unknown): string {
   return `İstek başarısız (${status}).`
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function request<T>(method: string, path: string, body?: unknown, opts: RequestOptions = {}): Promise<T> {
   const headers: Record<string, string> = {}
   const token = getToken()
   if (token) headers.Authorization = `Bearer ${token}`
+  if (opts.background) headers[BACKGROUND_HEADER] = '1'
   if (body !== undefined) headers['Content-Type'] = 'application/json'
 
   let response: Response
@@ -89,8 +95,8 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return data as T
 }
 
-export const apiGet = <T>(path: string) => request<T>('GET', path)
-export const apiPost = <T>(path: string, body?: unknown) => request<T>('POST', path, body)
+export const apiGet = <T>(path: string, opts?: RequestOptions) => request<T>('GET', path, undefined, opts)
+export const apiPost = <T>(path: string, body?: unknown, opts?: RequestOptions) => request<T>('POST', path, body, opts)
 export const apiPatch = <T>(path: string, body?: unknown) => request<T>('PATCH', path, body)
 export const apiPut = <T>(path: string, body?: unknown) => request<T>('PUT', path, body)
 

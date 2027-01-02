@@ -68,9 +68,13 @@ def _unauthorized(message: str) -> HTTPException:
 
 
 SESSION_HEADER = "X-Session-Token"
+# Ekranın kendi kendine yaptığı yenilemeler (uyarı rozeti, 30 sn'lik liste) bu başlığı gönderir.
+# Bu istekler oturumu uzatmaz; aksi hâlde açık bırakılan sekme hiç zaman aşımına uğramazdı (FR-05).
+BACKGROUND_HEADER = "X-Background-Refresh"
 
 
 def get_current_user(
+    request: Request,
     response: Response,
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
     db: Session = Depends(get_db),
@@ -91,7 +95,12 @@ def get_current_user(
     # FR-05 kayan oturum: her başarılı istekte süre yeniden başlar. Yeni belirteç
     # yanıt başlığında döner; frontend saklar. Hareketsiz kalan kullanıcının belirteci
     # role göre 15/30 dk sonra geçersiz olur ve ilk istek "Oturum süresi doldu" ile reddedilir.
-    response.headers[SESSION_HEADER] = create_access_token(row["user_id"], row["role_name"])
+    # CR-09: "Beni hatırla" ile açılan oturum (rem) aynı uzun süreyle yenilenir; rol
+    # doktor/yöneticiye çevrilmişse create_access_token işareti yok sayar ve kısa oturuma döner.
+    if request.headers.get(BACKGROUND_HEADER) != "1":
+        response.headers[SESSION_HEADER] = create_access_token(
+            row["user_id"], row["role_name"], remember=bool(payload.get("rem"))
+        )
 
     # Rol token'dan değil veritabanından alınır: yönetici rolü değiştirirse
     # eski token yeni rolle çalışmaz.

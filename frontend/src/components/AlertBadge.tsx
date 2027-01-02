@@ -13,7 +13,8 @@ export default function AlertBadge() {
     let alive = true
     const load = () => {
       if (document.visibilityState === 'hidden') return
-      apiGet<AlertSummary>('/alerts/summary')
+      // Arka plan yenilemesi: oturumu uzatmaz (CR-09, FR-05)
+      apiGet<AlertSummary>('/alerts/summary', { background: true })
         .then((s) => alive && setSummary(s))
         .catch(() => {
           /* rozet gösterilemezse menü yine çalışır */

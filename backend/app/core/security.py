@@ -48,16 +48,31 @@ def verify_password(password: str, password_hash: str) -> bool:
         return False
 
 
-def create_access_token(user_id: int, role: str, expires_minutes: int | None = None) -> str:
-    """Kullanıcı için imzalı bir erişim belirteci üretir."""
+def create_access_token(
+    user_id: int, role: str, expires_minutes: int | None = None, remember: bool = False
+) -> str:
+    """Kullanıcı için imzalı bir erişim belirteci üretir.
+
+    remember=True (CR-09 "Beni hatırla") yalnızca hasta ve bakıcıda geçerlidir: belirteç
+    REMEMBER_ME_DAYS gün geçerli olur ve içine "rem" işareti konur; kayan oturumda
+    yenilenirken aynı süre korunur. Doktor ve yöneticide işaret yok sayılır.
+    """
     now = datetime.now(timezone.utc)
-    minutes = settings.session_minutes(role) if expires_minutes is None else expires_minutes
+    remember = remember and settings.can_remember(role)
+    if expires_minutes is not None:
+        minutes = expires_minutes
+    elif remember:
+        minutes = settings.REMEMBER_ME_DAYS * 24 * 60
+    else:
+        minutes = settings.session_minutes(role)
     payload = {
         "sub": str(user_id),
         "role": role,
         "iat": now,
         "exp": now + timedelta(minutes=minutes),
     }
+    if remember:
+        payload["rem"] = True
     return jwt.encode(payload, settings.JWT_SECRET, algorithm=JWT_ALGORITHM)
 
 

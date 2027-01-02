@@ -45,12 +45,13 @@ export default function AlertsPage({ patientId: fixedPatientId }: { patientId?: 
   const [formError, setFormError] = useState<string | null>(null)
   const [lastLoad, setLastLoad] = useState<Date | null>(null)
 
-  const load = useCallback(() => {
+  // background: 30 sn'lik yenileme gibi kullanıcının yapmadığı yüklemeler oturumu uzatmaz (CR-09).
+  const load = useCallback((background = false) => {
     const q = new URLSearchParams()
     if (tab === 'closed') q.set('status', 'RESOLVED')
     if (patientFilter) q.set('patient_id', String(patientFilter))
     const query = q.toString()
-    apiGet<AlertDetail[]>(`/alerts${query ? `?${query}` : ''}`)
+    apiGet<AlertDetail[]>(`/alerts${query ? `?${query}` : ''}`, { background })
       .then((list) => {
         setAlerts(list)
         setError(null)
@@ -63,13 +64,14 @@ export default function AlertsPage({ patientId: fixedPatientId }: { patientId?: 
   // yalnızca liste güncellenir; form durumu ayrı tutulur.
   useEffect(() => {
     load()
+    const refresh = () => load(true)
     const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') load()
+      if (document.visibilityState === 'visible') refresh()
     }, POLL_MS)
-    window.addEventListener(ALERTS_CHANGED_EVENT, load)
+    window.addEventListener(ALERTS_CHANGED_EVENT, refresh)
     return () => {
       window.clearInterval(timer)
-      window.removeEventListener(ALERTS_CHANGED_EVENT, load)
+      window.removeEventListener(ALERTS_CHANGED_EVENT, refresh)
     }
   }, [load])
 
@@ -78,7 +80,7 @@ export default function AlertsPage({ patientId: fixedPatientId }: { patientId?: 
     if (!alerts || isDoctor || tab === 'closed') return
     const ids = alerts.filter((a) => !a.seen_by_me && a.status !== 'RESOLVED').map((a) => a.alert_id)
     if (ids.length === 0) return
-    apiPost<{ recorded: number }>('/alerts/seen', { alert_ids: ids })
+    apiPost<{ recorded: number }>('/alerts/seen', { alert_ids: ids }, { background: true })
       .then(() => {
         setAlerts((list) => (list ?? []).map((a) => (ids.includes(a.alert_id) ? { ...a, seen_by_me: true } : a)))
         window.dispatchEvent(new Event(ALERTS_CHANGED_EVENT))

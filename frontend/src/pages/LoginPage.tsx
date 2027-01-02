@@ -31,6 +31,7 @@ export default function LoginPage() {
 
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [rememberMe, setRememberMe] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
 
@@ -45,7 +46,7 @@ export default function LoginPage() {
     }
     setSending(true)
     try {
-      await login(email, password)
+      await login(email, password, rememberMe)
       navigate(from, { replace: true })
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Giriş yapılamadı.')
@@ -73,6 +74,14 @@ export default function LoginPage() {
 
         <label htmlFor="password">Şifre</label>
         <PasswordInput id="password" autoComplete="current-password" value={password} onChange={setPassword} />
+
+        <label className="checkbox">
+          <input type="checkbox" checked={rememberMe} onChange={(e) => setRememberMe(e.target.checked)} />
+          <span>
+            Beni hatırla
+            <small className="muted"> (hasta ve yakın hesaplarında 30 gün; ortak kullanılan bilgisayarda işaretlemeyin)</small>
+          </span>
+        </label>
 
         {error && (
           <p className="alert alert-error" role="alert">

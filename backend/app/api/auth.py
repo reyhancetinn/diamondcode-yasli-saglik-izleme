@@ -109,6 +109,7 @@ class RegisterResponse(BaseModel):
 class LoginRequest(BaseModel):
     email: str = Field(max_length=150)
     password: str = Field(max_length=72)
+    remember_me: bool = False   # CR-09: yalnızca hasta ve bakıcıda etkili
 
 
 class UserInfo(BaseModel):
@@ -287,7 +288,10 @@ def register(body: RegisterRequest, request: Request, db: Session = Depends(get_
 
 @router.post("/login", response_model=LoginResponse)
 def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)):
-    """E-posta ve şifre ile giriş. Başarılıysa role göre 15/30 dk geçerli JWT döner (FR-05)."""
+    """E-posta ve şifre ile giriş. Başarılıysa role göre 15/30 dk geçerli JWT döner (FR-05).
+
+    CR-09: hasta veya bakıcı "Beni hatırla"yı seçerse oturum 30 gün sürer (kullanıldıkça uzar).
+    """
     ip = _client_ip(request)
     user = authenticate(db, body.email, body.password, ip)
 
@@ -301,9 +305,12 @@ def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)):
     log_action(db, "LOGIN", "SUCCESS", user_id=user["user_id"], ip_address=ip)
     db.commit()
 
+    remember = body.remember_me and settings.can_remember(user["role_name"])
     return LoginResponse(
-        access_token=create_access_token(user["user_id"], user["role_name"]),
-        expires_in_minutes=settings.session_minutes(user["role_name"]),
+        access_token=create_access_token(user["user_id"], user["role_name"], remember=remember),
+        expires_in_minutes=(
+            settings.REMEMBER_ME_DAYS * 24 * 60 if remember else settings.session_minutes(user["role_name"])
+        ),
         user=UserInfo(
             user_id=user["user_id"], email=user["email"], full_name=user["full_name"], role=user["role_name"]
         ),
